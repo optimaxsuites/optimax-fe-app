@@ -1,0 +1,65 @@
+<div class="cfg-wrap" *ngIf="!loading; else loadingTpl">
+
+  <div class="cfg-header">
+    <div class="cfg-header-icon"><i class="fas fa-boxes"></i></div>
+    <div>
+      <h2 class="cfg-header-title">Inventory Configuration</h2>
+      <p class="cfg-header-desc">Set reorder thresholds, safety stock, batch tracking, and negative stock rules.</p>
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">Stock Thresholds</h3>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="defaultReorderPoint">Default reorder point</label>
+      <input class="cfg-input" id="defaultReorderPoint" type="number" min="0"
+             [(ngModel)]="defaultReorderPoint" />
+    </div>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="defaultSafetyStock">Default safety stock</label>
+      <input class="cfg-input" id="defaultSafetyStock" type="number" min="0"
+             [(ngModel)]="defaultSafetyStock" />
+    </div>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="lowStockAlertPercent">Low stock alert at % of reorder point</label>
+      <input class="cfg-input" id="lowStockAlertPercent" type="number" min="0" max="100"
+             [(ngModel)]="lowStockAlertPercent" />
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">Tracking Options</h3>
+
+    <div class="cfg-row cfg-row-toggle">
+      <span class="cfg-label">Track batch and expiry</span>
+      <label class="cfg-toggle">
+        <input type="checkbox" [(ngModel)]="trackBatchAndExpiry" />
+        <span class="cfg-toggle-slider"></span>
+      </label>
+    </div>
+
+    <div class="cfg-row cfg-row-toggle">
+      <span class="cfg-label">Allow negative stock</span>
+      <label class="cfg-toggle">
+        <input type="checkbox" [(ngModel)]="allowNegativeStock" />
+        <span class="cfg-toggle-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="cfg-footer">
+    <span class="cfg-saved-msg" *ngIf="saved">Changes saved.</span>
+    <span class="cfg-error-msg" *ngIf="error">{{ error }}</span>
+    <button class="cfg-btn" (click)="save()" [disabled]="saving">
+      {{ saving ? 'Saving…' : 'Save changes' }}
+    </button>
+  </div>
+
+</div>
+
+<ng-template #loadingTpl>
+  <div class="cfg-loading">Loading…</div>
+</ng-template>

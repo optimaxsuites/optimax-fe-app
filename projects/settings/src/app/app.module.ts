@@ -116,6 +116,11 @@ import { FinancePeriodCloseComponent } from './ui/view/finance-period-close/fina
 import { AppUpdatesComponent } from './ui/view/app-updates/app-updates.component';
 import { SettingsHomeComponent } from './ui/view/settings-home/settings-home.component';
 import { CommerceSettingsComponent } from './ui/view/commerce/commerce-settings/commerce-settings.component';
+import { SalesConfigComponent } from './ui/view/commerce/sales-config/sales-config.component';
+import { ProcurementConfigComponent } from './ui/view/commerce/procurement-config/procurement-config.component';
+import { InventoryConfigComponent } from './ui/view/commerce/inventory-config/inventory-config.component';
+import { VendorMgmtConfigComponent } from './ui/view/commerce/vendor-mgmt-config/vendor-mgmt-config.component';
+import { LogisticsConfigComponent } from './ui/view/commerce/logistics-config/logistics-config.component';
 // import { DrawerModule } from 'primeng/drawer';
 //
 
@@ -178,6 +183,11 @@ import { CommerceSettingsComponent } from './ui/view/commerce/commerce-settings/
     FinancePeriodCloseComponent,
     AppUpdatesComponent,
     CommerceSettingsComponent,
+    SalesConfigComponent,
+    ProcurementConfigComponent,
+    InventoryConfigComponent,
+    VendorMgmtConfigComponent,
+    LogisticsConfigComponent,
   ],
   imports: [
     // BrowserModule,
