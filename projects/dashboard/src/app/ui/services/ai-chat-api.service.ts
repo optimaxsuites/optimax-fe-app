@@ -1,0 +1,154 @@
+import { Injectable } from '@angular/core';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../sharedComponent/service/environments/environment';
+
+export interface AiSession {
+  id: number;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+}
+
+export interface SseEvent {
+  type: 'token' | 'done' | 'error';
+  data: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AiChatApiService {
+  private readonly base = environment.apiBaseUrl;
+
+  constructor(private http: HttpClient) {}
+
+  private headers(): HttpHeaders {
+    return new HttpHeaders({
+      'Content-Type': 'application/json',
+      'X-Tenant-ID': sessionStorage.getItem('tenantId') || '',
+      'X-User-ID': sessionStorage.getItem('userId') || '',
+      Authorization: `Bearer ${sessionStorage.getItem('token') || ''}`,
+    });
+  }
+
+  createSession(title?: string): Observable<AiSession> {
+    return this.http.post<AiSession>(
+      `${this.base}/x/api/v2/ai/chat/sessions`,
+      title ? { title } : {},
+      { headers: this.headers() }
+    );
+  }
+
+  listSessions(): Observable<AiSession[]> {
+    return this.http.get<AiSession[]>(
+      `${this.base}/x/api/v2/ai/chat/sessions`,
+      { headers: this.headers() }
+    );
+  }
+
+  renameSession(id: number, title: string): Observable<AiSession> {
+    return this.http.put<AiSession>(
+      `${this.base}/x/api/v2/ai/chat/sessions/${id}/title`,
+      { title },
+      { headers: this.headers() }
+    );
+  }
+
+  deleteSession(id: number): Observable<void> {
+    return this.http.delete<void>(
+      `${this.base}/x/api/v2/ai/chat/sessions/${id}`,
+      { headers: this.headers() }
+    );
+  }
+
+  getMessages(sessionId: number): Observable<AiMessage[]> {
+    return this.http.get<AiMessage[]>(
+      `${this.base}/x/api/v2/ai/chat/sessions/${sessionId}/messages`,
+      { headers: this.headers() }
+    );
+  }
+
+  streamMessage(sessionId: number, message: string): Observable<SseEvent> {
+    return new Observable<SseEvent>((observer) => {
+      const tenantId = sessionStorage.getItem('tenantId') || '';
+      const userId = sessionStorage.getItem('userId') || '';
+      const token = sessionStorage.getItem('token') || '';
+      let aborted = false;
+      const controller = new AbortController();
+
+      fetch(`${this.base}/x/api/v2/ai/chat/sessions/${sessionId}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Tenant-ID': tenantId,
+          'X-User-ID': userId,
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message }),
+        signal: controller.signal,
+      })
+        .then((response) => {
+          if (!response.ok) {
+            observer.error(new Error(`HTTP ${response.status}`));
+            return;
+          }
+          const reader = response.body!.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let currentEvent = '';
+
+          function pump(): void {
+            reader
+              .read()
+              .then(({ done, value }) => {
+                if (done) {
+                  observer.complete();
+                  return;
+                }
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop()!;
+
+                for (const line of lines) {
+                  if (line.startsWith('event:')) {
+                    currentEvent = line.slice(6).trim();
+                  } else if (line.startsWith('data:')) {
+                    const data = line.slice(5).trim();
+                    if (currentEvent === 'token') {
+                      observer.next({ type: 'token', data });
+                    } else if (currentEvent === 'done') {
+                      observer.next({ type: 'done', data });
+                      observer.complete();
+                      return;
+                    } else if (currentEvent === 'error') {
+                      observer.error(new Error(data));
+                      return;
+                    }
+                    currentEvent = '';
+                  }
+                }
+                if (!aborted) pump();
+              })
+              .catch((err) => {
+                if (!aborted) observer.error(err);
+              });
+          }
+          pump();
+        })
+        .catch((err) => {
+          if (!aborted) observer.error(err);
+        });
+
+      return () => {
+        aborted = true;
+        controller.abort();
+      };
+    });
+  }
+}
