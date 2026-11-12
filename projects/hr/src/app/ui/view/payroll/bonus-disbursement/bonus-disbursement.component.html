@@ -84,6 +84,7 @@
               <div class="bon-card-meta">
                 <span class="bon-source bon-source--{{ b.sourceType.toLowerCase() }}">{{ b.sourceType }}</span>
                 <span>{{ b.reason }}</span>
+                <span>· {{ periodLabel(b) }}</span>
               </div>
             </div>
             <div class="bon-card-amount">{{ fmt(b.amount) }}</div>
@@ -112,6 +113,7 @@
               <div class="bon-card-meta">
                 <span class="bon-source bon-source--{{ b.sourceType.toLowerCase() }}">{{ b.sourceType }}</span>
                 <span>{{ b.reason }}</span>
+                <span>· {{ periodLabel(b) }}</span>
               </div>
               <div class="bon-verdict" *ngIf="b.verdict">Note: {{ b.verdict }}</div>
             </div>
@@ -137,6 +139,7 @@
               <div class="bon-card-meta">
                 <span class="bon-source bon-source--{{ b.sourceType.toLowerCase() }}">{{ b.sourceType }}</span>
                 <span>{{ b.reason }}</span>
+                <span>· {{ periodLabel(b) }}</span>
               </div>
               <div class="bon-verdict bon-verdict--red" *ngIf="b.verdict">Reason: {{ b.verdict }}</div>
             </div>
@@ -163,7 +166,19 @@
           <div class="bon-field">
             <label>Type</label>
             <select class="bon-select" [(ngModel)]="form.sourceType">
-              <option *ngFor="let t of sourceTypes" [value]="t">{{ t }}</option>
+              <option *ngFor="let t of sourceTypes" [ngValue]="t">{{ t }}</option>
+            </select>
+          </div>
+          <div class="bon-field">
+            <label>Pay month</label>
+            <select class="bon-select" [(ngModel)]="form.periodMonth">
+              <option *ngFor="let m of monthNames; let i = index" [ngValue]="i + 1">{{ m }}</option>
+            </select>
+          </div>
+          <div class="bon-field">
+            <label>Pay year</label>
+            <select class="bon-select" [(ngModel)]="form.periodYear">
+              <option *ngFor="let y of years" [ngValue]="y">{{ y }}</option>
             </select>
           </div>
           <div class="bon-field">
@@ -175,8 +190,9 @@
             <input type="text" class="bon-input" [(ngModel)]="form.reason" placeholder="e.g. Q2 performance bonus, client commission…" />
           </div>
         </div>
+        <p *ngIf="formProblem" class="text-[12px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-3">{{ formProblem }}</p>
         <div class="bon-form-actions">
-          <button class="bon-btn" (click)="submitNew()" [disabled]="submitting || !form.employeeId || !form.amount || !form.reason">
+          <button class="bon-btn" (click)="submitNew()" [disabled]="submitting || !form.employeeId || !form.amount || !form.reason || !!formProblem">
             <i class="fas" [class.fa-paper-plane]="!submitting" [class.fa-spinner]="submitting" [class.fa-spin]="submitting"></i>
             {{ submitting ? 'Submitting…' : 'Submit for Approval' }}
           </button>

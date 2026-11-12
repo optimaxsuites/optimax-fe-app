@@ -501,6 +501,25 @@
         </p>
       </div>
 
+      <!-- Review before approving: overtime (no approval of its own) and pay that can't be paid -->
+      <div *ngIf="approvalNeedsReview" class="rounded border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900 flex flex-col gap-2">
+        <div *ngIf="runOvertimeRows.length">
+          <p class="font-medium">Overtime in this run: {{ runOvertimeRows.length }} employee(s), ₦{{ runOvertimeTotal | number:'1.2-2' }}</p>
+          <p class="text-xs">Overtime comes straight from attendance clock-out times and isn't approved anywhere else. Check each line is agreed overtime.</p>
+          <ul class="text-xs mt-1 max-h-32 overflow-auto">
+            <li *ngFor="let row of runOvertimeRows">{{ rowName(row) }}: {{ row.overtimeHours || 0 }} hrs, ₦{{ (row.overtimePay || 0) | number:'1.2-2' }}</li>
+          </ul>
+        </div>
+        <div *ngIf="runNotPayableRows.length">
+          <p class="font-medium">{{ runNotPayableRows.length }} employee(s) have net pay of ₦0 or less and won't be paid:</p>
+          <p class="text-xs">{{ runNotPayableNames }}. Correct their pay (Payroll Correction or Ad-hoc, then regenerate) before approving if they should be paid this month.</p>
+        </div>
+        <label class="flex items-center gap-2 text-xs font-medium">
+          <input type="checkbox" [(ngModel)]="approvalReviewConfirmed" />
+          I've reviewed these and want to approve this run
+        </label>
+      </div>
+
       <!-- Document upload (only if required) -->
       <div *ngIf="isDocumentRequired" class="flex flex-col gap-2">
         <label class="text-sm font-medium">
@@ -558,7 +577,7 @@
         <button
           type="button"
           class="px-4 py-2 bg-customGreen text-white rounded disabled:opacity-50"
-          [disabled]="(isDocumentRequired && !selectedFile) || (currentStageRequiresComment && !approvalComment.trim())"
+          [disabled]="(isDocumentRequired && !selectedFile) || (currentStageRequiresComment && !approvalComment.trim()) || (approvalNeedsReview && !approvalReviewConfirmed)"
           (click)="onApprove()">
           Confirm Approval
         </button>

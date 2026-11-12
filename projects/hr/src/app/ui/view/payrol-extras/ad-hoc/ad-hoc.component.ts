@@ -4,6 +4,7 @@ import { PayrollService } from '../../../service/payroll.service';
 import { DataService } from '../../../service/data.service';
 import { timeout, catchError } from 'rxjs/operators';
 import { of } from 'rxjs';
+import { isDuplicateAdjustment, isMonthLocked, pendingDeductions, referenceNetPay } from '../../../service/payroll-adjustments';
 
 type OperationType = 'ADDITION' | 'DEDUCTION';
 type TargetType = 'EMPLOYEE' | 'LEVEL' | 'POSITION';
@@ -74,6 +75,10 @@ export class AdHocComponent implements OnInit {
   employees: any[] = [];
   levels: any[] = [];
   uniquePositions: string[] = [];
+  /** Payroll runs, to spot months already approved and to compare deductions with net pay. */
+  payrollRuns: any[] = [];
+  /** The admin has confirmed deductions larger than the employees' net pay. */
+  confirmOverPay = false;
 
   constructor(
     private payrollService: PayrollService,
@@ -86,6 +91,9 @@ export class AdHocComponent implements OnInit {
     this.loadEmployees();
     this.loadLevels();
     this.getAdhocs();
+    this.payrollService.getPayrollGenerationResponses(1, 200).pipe(catchError(() => of([]))).subscribe((res: any) => {
+      this.payrollRuns = Array.isArray(res) ? res : (res?.content ?? []);
+    });
   }
 
   private loadCurrentEmployeeId() {
@@ -246,6 +254,7 @@ export class AdHocComponent implements OnInit {
     this.submitting = false;
     this.submitProgress = 0;
     this.submitError = '';
+    this.confirmOverPay = false;
   }
 
   onTargetTypeChange() {
@@ -271,18 +280,48 @@ export class AdHocComponent implements OnInit {
     }
   }
 
+  private employeeName(id: any): string {
+    const e = this.employees.find((x: any) => String(x?.id) === String(id));
+    return e ? `${e.firstName ?? ''} ${e.lastName ?? ''}`.trim() || `#${id}` : `#${id}`;
+  }
+
+  /**
+   * What the form would do, checked against payroll (payroll-adjustments.ts): whether the month is
+   * already approved, who already has this exact adjustment (skipped, so a retry never doubles one),
+   * and whose deductions would exceed their net pay.
+   */
+  get submitCheck(): { locked: boolean; send: number[]; duplicates: string[]; overPay: string[] } {
+    const f = this.createForm;
+    const month = Number(f.periodMonth), year = Number(f.periodYear), amount = Number(f.amount) || 0;
+    const locked = isMonthLocked(this.payrollRuns, month, year);
+    const send: number[] = [], duplicates: string[] = [], overPay: string[] = [];
+    for (const id of this.resolveEmployeeIds()) {
+      const candidate = { employeeId: id, operationType: f.operationType, amount, periodMonth: month, periodYear: year, reason: f.reason };
+      if (isDuplicateAdjustment(this.bonusRecords, candidate)) { duplicates.push(this.employeeName(id)); continue; }
+      send.push(id);
+      if (f.operationType === 'DEDUCTION' && amount > 0) {
+        const net = referenceNetPay(this.payrollRuns, id, month, year);
+        const total = amount + pendingDeductions(this.bonusRecords, id, month, year);
+        if (net !== null && total > net) {
+          overPay.push(`${this.employeeName(id)} (₦${total.toLocaleString('en-NG')} vs net ₦${net.toLocaleString('en-NG')})`);
+        }
+      }
+    }
+    return { locked, send, duplicates, overPay };
+  }
+
   isFormValid(): boolean {
-    const ids = this.resolveEmployeeIds();
-    return ids.length > 0
-      && !!this.createForm.amount
-      && this.createForm.amount > 0
-      && this.createForm.reason.trim().length > 0;
+    if (!(!!this.createForm.amount && this.createForm.amount > 0 && this.createForm.reason.trim().length > 0)) return false;
+    const check = this.submitCheck;
+    return !check.locked && check.send.length > 0 && (!check.overPay.length || this.confirmOverPay);
   }
 
   createAdHoc(): void {
     if (!this.isFormValid() || this.submitting) return;
 
-    const employeeIds = this.resolveEmployeeIds();
+    // Only employees without this adjustment yet: after a partly failed batch, a retry re-sends just
+    // the failed ones, because the successful ones are now in bonusRecords.
+    const employeeIds = this.submitCheck.send;
     if (!employeeIds.length) return;
 
     this.submitting = true;
@@ -299,7 +338,8 @@ export class AdHocComponent implements OnInit {
         this.resetForm();
         this.getAdhocs();
       } else {
-        this.submitError = `${failed} submission(s) failed. Check your connection and try again.`;
+        this.submitError = `${failed} of ${employeeIds.length} submission(s) failed. Submit again to retry just those; the ${completed} that succeeded won't be sent twice.`;
+        this.getAdhocs();
       }
     };
 
@@ -327,6 +367,8 @@ export class AdHocComponent implements OnInit {
       ).subscribe({
         next: (res) => {
           if (res !== null) {
+            // Record it straight away, so the duplicate check sees it even before the list reloads.
+            this.bonusRecords = [...this.bonusRecords, { ...(res as any || {}), ...payload, employeeId: id } as any];
             completed++;
             this.submitProgress = Math.round((completed / employeeIds.length) * 100);
             if (completed + failed === employeeIds.length) finish();

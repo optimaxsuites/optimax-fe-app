@@ -22,13 +22,13 @@
   </div>
 
   <!-- Employee preview -->
-  <!-- Non-active employees skipped notice -->
-  <div class="disb-skipped-notice" *ngIf="skippedCount > 0">
+  <!-- Employees not in this payment by default, and why (pay-eligibility.ts) -->
+  <div class="disb-skipped-notice" *ngIf="heldEmployees.length > 0">
     <i class="fas fa-info-circle"></i>
     <span>
-      <strong>{{ skippedCount }} employee{{ skippedCount !== 1 ? 's' : '' }}</strong>
-      with non-Active employment status
-      {{ skippedCount !== 1 ? 'were' : 'was' }} excluded from this disbursement.
+      <strong>{{ heldEmployees.length }} employee{{ heldEmployees.length !== 1 ? 's are' : ' is' }} not being paid</strong>
+      in this disbursement. Tick "Pay" to include someone who is held; a net pay of ₦0 or less can't be paid.
+      <span *ngIf="!directoryLoaded"> The employee directory didn't load, so employment statuses come from the run and may be out of date.</span>
     </span>
   </div>
 
@@ -36,27 +36,29 @@
     <div class="disb-preview-head">
       <span>
         {{ includedEmployees.length }} / {{ employees.length }} employees
-        <span *ngIf="exemptedIds.size > 0" class="disb-exempt-badge">{{ exemptedIds.size }} exempted</span>
+        <span *ngIf="exemptedCount > 0" class="disb-exempt-badge">{{ exemptedCount }} not paid</span>
       </span>
       <span class="disb-total">Total Net: <strong>{{ fmt(totalNet) }}</strong></span>
     </div>
     <div class="disb-table-wrap">
       <table class="disb-table">
         <thead><tr>
-          <th class="disb-th-exempt" title="Exempt from this disbursement">Exempt</th>
+          <th class="disb-th-exempt" title="Include in this payment">Pay</th>
           <th>#</th><th>Employee</th><th>Account No.</th><th>Bank</th><th>Net Pay</th>
         </tr></thead>
         <tbody>
           <tr *ngFor="let e of employees; let i = index" [class.disb-row--exempted]="isExempted(e)">
             <td class="disb-td-exempt">
-              <label class="disb-exempt-chk" title="Exempt from disbursement">
-                <input type="checkbox" [checked]="isExempted(e)" (change)="toggleExempt(e)" />
+              <label class="disb-exempt-chk" [title]="eligibility(e).blocked ? eligibility(e).reason : 'Include in this payment'">
+                <input type="checkbox" [checked]="!isExempted(e)" [disabled]="eligibility(e).blocked" (change)="toggleExempt(e)" />
               </label>
             </td>
             <td>{{ i + 1 }}</td>
             <td>
-              {{ (e.employee?.firstName || e.firstName || '') + ' ' + (e.employee?.lastName || e.lastName || '') }}
-              <span *ngIf="isExempted(e)" class="disb-exempt-tag">EXEMPT</span>
+              {{ employeeName(e) }}
+              <span *ngIf="isExempted(e)" class="disb-exempt-tag">NOT PAID</span>
+              <span *ngIf="eligibility(e).reason" class="block text-[11px]" [class.text-red-600]="eligibility(e).blocked" [class.text-amber-700]="!eligibility(e).blocked">{{ eligibility(e).reason }}</span>
+              <span *ngFor="let w of eligibility(e).warnings" class="block text-[11px] text-amber-700">{{ w }}</span>
             </td>
             <td>{{ e.employee?.accountNumber || e.accountNumber || '—' }}</td>
             <td>{{ e.employee?.bankName || e.bankName || '—' }}</td>

@@ -1,7 +1,9 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Subscription } from 'rxjs';
-import { catchError, of } from 'rxjs';
+import { Subscription, from } from 'rxjs';
+import { catchError, map, mergeMap, of, toArray } from 'rxjs';
+import { EmployeeService } from '../../../service/employee.service';
+import { PayEligibility, payEligibility } from '../../../service/pay-eligibility';
 import { PayrollService, BankExportTemplate, BankExportColumn, PayrollExportField } from '../../../service/payroll.service';
 import { environment } from '../../../shared-component/environments/environment';
 import * as XLSX from 'xlsx';
@@ -62,8 +64,17 @@ export class PayrollDisbursementComponent implements OnInit, OnDestroy {
   selectedRunId: number | null = null;
   selectedRun: any = null;
   employees: any[] = [];
-  skippedCount = 0;
-  exemptedIds = new Set<any>();
+  /**
+   * HR's choices that differ from the default (pay-eligibility.ts), by row: 'exclude' a payable employee
+   * or 'include' a held one. Kept in this browser per run, so they survive a refresh.
+   */
+  overrides: Record<string, 'include' | 'exclude'> = {};
+  /** Current employment status by employee id, from the directory (run rows may be stale or lack it). */
+  private statusById = new Map<string, string>();
+  directoryLoaded = false;
+  /** Offboarding record by employee id, for leavers' last working day and outstanding loans. */
+  private offboardingById = new Map<string, any>();
+  private eligibilityCache = new Map<string, PayEligibility>();
   postingToFinance = false;
   financePosted = false;
   toastMsg = '';
@@ -114,9 +125,16 @@ export class PayrollDisbursementComponent implements OnInit, OnDestroy {
   constructor(
     private payrollService: PayrollService,
     private http: HttpClient,
+    private employeeService: EmployeeService,
   ) {}
 
   ngOnInit(): void {
+    this.subs.add(this.employeeService.getAllEmployee().pipe(catchError(() => of(null))).subscribe((list: any) => {
+      const employees: any[] = Array.isArray(list) ? list : (list?.content ?? []);
+      employees.forEach(e => { if (e?.id != null) this.statusById.set(String(e.id), String(e.employeeStatus ?? e.status ?? '')); });
+      this.directoryLoaded = list !== null;
+      this.refreshEligibility();
+    }));
     this.loadRuns();
     this.loadTemplates();
   }
@@ -152,35 +170,95 @@ export class PayrollDisbursementComponent implements OnInit, OnDestroy {
   selectRun(runId: number): void {
     this.selectedRunId = runId;
     this.selectedRun = this.runs.find(r => r.id === runId) ?? null;
-    const all: any[] = this.selectedRun?.employees ?? [];
-    this.employees = all.filter(e =>
-      (e.employee?.employeeStatus ?? e.employeeStatus ?? 'ACTIVE') === 'ACTIVE'
-    );
-    this.skippedCount = all.length - this.employees.length;
-    this.exemptedIds = new Set();
+    // Everyone in the run is listed; who is paid by default is decided per employee (pay-eligibility.ts).
+    this.employees = this.selectedRun?.employees ?? [];
+    this.overrides = this.loadOverrides(runId);
     this.financePosted = false;
+    this.refreshEligibility();
+    this.loadOffboardings(runId);
+  }
+
+  private employeeIdOf(e: any): string { return String(e?.employee?.id ?? e?.employeeId ?? ''); }
+
+  /** Each employee's offboarding record (404 = none), a few at a time. */
+  private loadOffboardings(runId: number): void {
+    const ids = [...new Set(this.employees.map(e => this.employeeIdOf(e)).filter(Boolean))]
+      .filter(id => !this.offboardingById.has(id));
+    if (!ids.length) return;
+    this.subs.add(from(ids).pipe(
+      mergeMap(id => this.employeeService.getOffboarding(id).pipe(
+        map((res: any) => [id, res?.data ?? res] as [string, any]),
+        catchError(() => of([id, null] as [string, any])),
+      ), 4),
+      toArray(),
+    ).subscribe(pairs => {
+      pairs.forEach(([id, record]) => this.offboardingById.set(id, record && typeof record === 'object' ? record : null));
+      if (this.selectedRunId === runId) this.refreshEligibility();
+    }));
+  }
+
+  private refreshEligibility(): void {
+    this.eligibilityCache = new Map();
+    if (!this.selectedRun) return;
+    for (const e of this.employees) {
+      const id = this.employeeIdOf(e);
+      const status = this.statusById.get(id) || e.employee?.employeeStatus || e.employeeStatus || '';
+      this.eligibilityCache.set(String(this.empKey(e)), payEligibility(
+        status, +(e.netPayable ?? 0), +this.selectedRun.month, +this.selectedRun.year, this.offboardingById.get(id)));
+    }
+  }
+
+  eligibility(e: any): PayEligibility {
+    return this.eligibilityCache.get(String(this.empKey(e)))
+      ?? { blocked: false, payByDefault: true, reason: '', warnings: [] };
   }
 
   get includedEmployees(): any[] {
-    return this.employees.filter(e => !this.exemptedIds.has(this.empKey(e)));
+    return this.employees.filter(e => !this.isExempted(e));
   }
 
   empKey(e: any): any { return e.id ?? e.employee?.id; }
 
+  /** Switch an employee in or out of this payment. A net pay of ₦0 or less can't be included. */
   toggleExempt(e: any): void {
-    const key = this.empKey(e);
-    this.exemptedIds.has(key) ? this.exemptedIds.delete(key) : this.exemptedIds.add(key);
-    this.exemptedIds = new Set(this.exemptedIds);
+    const elig = this.eligibility(e);
+    if (elig.blocked) return;
+    const key = String(this.empKey(e));
+    const exclude = !this.isExempted(e);
+    const isDefault = exclude === !elig.payByDefault;
+    const next = { ...this.overrides };
+    if (isDefault) delete next[key]; else next[key] = exclude ? 'exclude' : 'include';
+    this.overrides = next;
+    this.saveOverrides();
   }
 
-  isExempted(e: any): boolean { return this.exemptedIds.has(this.empKey(e)); }
+  isExempted(e: any): boolean {
+    const elig = this.eligibility(e);
+    if (elig.blocked) return true;
+    const choice = this.overrides[String(this.empKey(e))];
+    return choice ? choice === 'exclude' : !elig.payByDefault;
+  }
+
+  get exemptedCount(): number { return this.employees.length - this.includedEmployees.length; }
+
+  /** Held or blocked by default, and not included by HR: listed so nobody is left out silently. */
+  get heldEmployees(): any[] {
+    return this.employees.filter(e => this.isExempted(e) && (this.eligibility(e).blocked || !this.eligibility(e).payByDefault));
+  }
+
+  private overridesKey(runId: number): string { return `optimax.disbursement.overrides.${runId}`; }
+
+  private loadOverrides(runId: number): Record<string, 'include' | 'exclude'> {
+    try { return JSON.parse(localStorage.getItem(this.overridesKey(runId)) || '{}') || {}; } catch { return {}; }
+  }
+
+  private saveOverrides(): void {
+    if (!this.selectedRunId) return;
+    try { localStorage.setItem(this.overridesKey(this.selectedRunId), JSON.stringify(this.overrides)); } catch {}
+  }
 
   runLabel(run: any): string {
-    const all: any[] = run.employees ?? [];
-    const active = all.filter(e =>
-      (e.employee?.employeeStatus ?? e.employeeStatus ?? 'ACTIVE') === 'ACTIVE'
-    ).length;
-    return `${this.monthNames[(+run.month - 1)]} ${run.year} — ${active} active employees`;
+    return `${this.monthNames[(+run.month - 1)]} ${run.year} — ${(run.employees ?? []).length} employees`;
   }
 
   get totalNet(): number {

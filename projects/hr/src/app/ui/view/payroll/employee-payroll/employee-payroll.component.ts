@@ -277,7 +277,8 @@ selectRun(run: any): void {
 
     this.selectedMonth = run ? this.monthNames[+run.month - 1] : undefined;
     this.selectedYear = run?.year;
-    this.currentPayroll = this.activeOnly(this.payrollInView?.employees ?? []);
+    // The whole run: approvers must see everyone it pays, whatever their status (disbursement decides who is paid).
+    this.currentPayroll = this.payrollInView?.employees ?? [];
     const options = (pick: (row: any) => any) =>
       Array.from(new Set(this.currentPayroll.map(pick).filter(v => v !== undefined && v !== null && v !== ''))).sort();
     this.payType = options(row => this.rowJobType(row));
@@ -519,6 +520,31 @@ private buildEmployeeFullName(employee: any): string {
     });
   }
 
+  /** The approver has looked at this run's overtime and unpayable rows (see the approve dialog). */
+  approvalReviewConfirmed = false;
+
+  /** Rows in the run being approved that pay overtime. Overtime has no approval of its own, so it's reviewed here. */
+  get runOvertimeRows(): any[] {
+    return (this.payrollInView?.employees ?? []).filter((row: any) => (Number(row?.overtimePay) || 0) > 0 || (Number(row?.overtimeHours) || 0) > 0);
+  }
+
+  get runOvertimeTotal(): number {
+    return this.runOvertimeRows.reduce((t, row) => t + (Number(row?.overtimePay) || 0), 0);
+  }
+
+  /** Rows whose deductions use up all their pay: they can't be paid as they stand. */
+  get runNotPayableRows(): any[] {
+    return (this.payrollInView?.employees ?? []).filter((row: any) => payslipFigures(row).notPayable);
+  }
+
+  get runNotPayableNames(): string {
+    return this.runNotPayableRows.map(row => this.rowName(row)).join(', ');
+  }
+
+  get approvalNeedsReview(): boolean {
+    return this.runOvertimeRows.length > 0 || this.runNotPayableRows.length > 0;
+  }
+
   confirmApprovePayroll(){
     if (this.isApprovingPayroll) {
       return;
@@ -527,6 +553,7 @@ private buildEmployeeFullName(employee: any): string {
       this.selectedFile = null;
       this.approvalComment = '';
     }
+    this.approvalReviewConfirmed = false;
     this.openApproveModal = !this.openApproveModal
   }
 
@@ -1208,12 +1235,6 @@ download(format: string) {
     return this.monthNames.indexOf(this.selectedMonth) + 1;
   }
 
-  private activeOnly(emps: any[]): any[] {
-    return emps.filter((e: any) =>
-      (e.employee?.employeeStatus ?? e.employeeStatus ?? 'ACTIVE') === 'ACTIVE'
-    );
-  }
-
   private resetPagination() {
     this.currentPage = 1;
   }
@@ -1529,6 +1550,10 @@ download(format: string) {
 
     onApprove() {
       if (this.isApprovingPayroll) {
+        return;
+      }
+      if (this.approvalNeedsReview && !this.approvalReviewConfirmed) {
+        this.messageService.add({ severity: 'warn', summary: 'Review needed', detail: 'Confirm you have reviewed this run\'s overtime and unpayable employees before approving.', key: this.toastKey });
         return;
       }
 
