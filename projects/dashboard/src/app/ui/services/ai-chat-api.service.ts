@@ -28,12 +28,25 @@ export class AiChatApiService {
 
   constructor(private http: HttpClient, private zone: NgZone) {}
 
+  private getTenantId(): string {
+    const stored = sessionStorage.getItem('tenantId');
+    if (stored) return stored;
+    const token = sessionStorage.getItem('token') || sessionStorage.getItem('Token') || '';
+    if (token) {
+      try {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        return payload.tenant || payload.tenantId || '';
+      } catch {}
+    }
+    return '';
+  }
+
   private headers(): HttpHeaders {
     return new HttpHeaders({
       'Content-Type': 'application/json',
-      'X-Tenant-ID': sessionStorage.getItem('tenantId') || '',
-      'X-User-ID': sessionStorage.getItem('userId') || '',
-      Authorization: `Bearer ${sessionStorage.getItem('token') || ''}`,
+      'X-Tenant-ID': this.getTenantId(),
+      'X-User-ID': sessionStorage.getItem('userid') || sessionStorage.getItem('userId') || '',
+      Authorization: `Bearer ${sessionStorage.getItem('token') || sessionStorage.getItem('Token') || ''}`,
     });
   }
 
@@ -76,9 +89,9 @@ export class AiChatApiService {
 
   streamMessage(sessionId: number, message: string): Observable<SseEvent> {
     return new Observable<SseEvent>((observer) => {
-      const tenantId = sessionStorage.getItem('tenantId') || '';
-      const userId = sessionStorage.getItem('userId') || '';
-      const token = sessionStorage.getItem('token') || '';
+      const tenantId = this.getTenantId();
+      const userId = sessionStorage.getItem('userid') || sessionStorage.getItem('userId') || '';
+      const token = sessionStorage.getItem('token') || sessionStorage.getItem('Token') || '';
       let aborted = false;
       const controller = new AbortController();
       const zone = this.zone;
