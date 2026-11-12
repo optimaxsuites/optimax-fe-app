@@ -117,6 +117,11 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.showWelcome = false;
         setTimeout(() => this.chatInputRef?.nativeElement?.focus(), 100);
       },
+      error: () => {
+        this.messages = [{ sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), error: true }];
+        this.showWelcome = false;
+        this.aiTyping = false;
+      },
     });
   }
 
@@ -185,6 +190,11 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.showWelcome = false;
         setTimeout(() => this.sendMessage(prompt), 60);
       },
+      error: () => {
+        this.messages = [{ sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), error: true }];
+        this.showWelcome = false;
+        this.aiTyping = false;
+      },
     });
   }
 
@@ -249,13 +259,19 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   sendWelcomeMessage() {
     if (!this.newChatMessage.trim()) return;
+    const text = this.newChatMessage;
     this.chatApi.createSession().subscribe({
       next: (session) => {
         this.sessions.unshift(session);
         this.activeSessionId = session.id;
         this.messages = [];
         this.showWelcome = false;
-        this.sendMessage(this.newChatMessage);
+        this.sendMessage(text);
+      },
+      error: () => {
+        this.messages = [{ sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), error: true }];
+        this.showWelcome = false;
+        this.aiTyping = false;
       },
     });
   }

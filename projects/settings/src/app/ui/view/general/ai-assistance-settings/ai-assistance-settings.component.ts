@@ -11,22 +11,22 @@ export class AiAssistanceSettingsComponent implements OnInit {
   floatingEnabled = true;
 
   ngOnInit(): void {
-    const aiStored = sessionStorage.getItem('aiAssistantEnabled');
-    const floatStored = sessionStorage.getItem('aiFloatingEnabled');
+    const aiStored = localStorage.getItem('aiAssistantEnabled');
+    const floatStored = localStorage.getItem('aiFloatingEnabled');
 
     this.aiEnabled = aiStored !== null ? aiStored === 'true' : true;
     this.floatingEnabled = floatStored !== null ? floatStored === 'true' : true;
   }
 
   onMasterToggle(): void {
-    sessionStorage.setItem('aiAssistantEnabled', String(this.aiEnabled));
+    localStorage.setItem('aiAssistantEnabled', String(this.aiEnabled));
     window.dispatchEvent(
       new CustomEvent('aiAssistantSettingChanged', { detail: { enabled: this.aiEnabled } })
     );
   }
 
   onFloatingToggle(): void {
-    sessionStorage.setItem('aiFloatingEnabled', String(this.floatingEnabled));
+    localStorage.setItem('aiFloatingEnabled', String(this.floatingEnabled));
     window.dispatchEvent(
       new CustomEvent('aiAssistantSettingChanged', { detail: { enabled: this.aiEnabled, floatingEnabled: this.floatingEnabled } })
     );

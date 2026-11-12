@@ -43,6 +43,7 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
   private settingsListener = (e: Event) => {
     const detail = (e as CustomEvent).detail;
     this.isEnabled = detail.enabled !== false;
+    localStorage.setItem('aiAssistantEnabled', String(this.isEnabled));
     if (!this.isEnabled) this.isOpen = false;
   };
 
@@ -52,10 +53,10 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
   ) {}
 
   ngOnInit(): void {
-    const flag = sessionStorage.getItem('aiAssistantEnabled');
+    // Use localStorage so the preference persists across tabs and sessions
+    const flag = localStorage.getItem('aiAssistantEnabled');
     if (flag === 'false') {
       this.isEnabled = false;
-      return;
     }
 
     window.addEventListener('aiAssistantSettingChanged', this.settingsListener);
@@ -66,7 +67,6 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
         this.currentPage = this.labelFromUrl(e.urlAfterRedirects || e.url);
       });
 
-    // Set initial page from current URL
     this.currentPage = this.labelFromUrl(this.router.url);
 
     const now = this.formatTime(new Date());
