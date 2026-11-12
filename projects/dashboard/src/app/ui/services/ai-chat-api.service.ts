@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, NgZone } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../sharedComponent/service/environments/environment';
@@ -26,7 +26,7 @@ export interface SseEvent {
 export class AiChatApiService {
   private readonly base = environment.apiBaseUrl;
 
-  constructor(private http: HttpClient) {}
+  constructor(private http: HttpClient, private zone: NgZone) {}
 
   private headers(): HttpHeaders {
     return new HttpHeaders({
@@ -81,6 +81,7 @@ export class AiChatApiService {
       const token = sessionStorage.getItem('token') || '';
       let aborted = false;
       const controller = new AbortController();
+      const zone = this.zone;
 
       fetch(`${this.base}/x/api/v2/ai/chat/sessions/${sessionId}/messages`, {
         method: 'POST',
@@ -95,7 +96,7 @@ export class AiChatApiService {
       })
         .then((response) => {
           if (!response.ok) {
-            observer.error(new Error(`HTTP ${response.status}`));
+            zone.run(() => observer.error(new Error(`HTTP ${response.status}`)));
             return;
           }
           const reader = response.body!.getReader();
@@ -108,7 +109,7 @@ export class AiChatApiService {
               .read()
               .then(({ done, value }) => {
                 if (done) {
-                  observer.complete();
+                  zone.run(() => observer.complete());
                   return;
                 }
                 buffer += decoder.decode(value, { stream: true });
@@ -121,13 +122,12 @@ export class AiChatApiService {
                   } else if (line.startsWith('data:')) {
                     const data = line.slice(5).trim();
                     if (currentEvent === 'token') {
-                      observer.next({ type: 'token', data });
+                      zone.run(() => observer.next({ type: 'token', data }));
                     } else if (currentEvent === 'done') {
-                      observer.next({ type: 'done', data });
-                      observer.complete();
+                      zone.run(() => { observer.next({ type: 'done', data }); observer.complete(); });
                       return;
                     } else if (currentEvent === 'error') {
-                      observer.error(new Error(data));
+                      zone.run(() => observer.error(new Error(data)));
                       return;
                     }
                     currentEvent = '';
@@ -136,13 +136,13 @@ export class AiChatApiService {
                 if (!aborted) pump();
               })
               .catch((err) => {
-                if (!aborted) observer.error(err);
+                if (!aborted) zone.run(() => observer.error(err));
               });
           }
           pump();
         })
         .catch((err) => {
-          if (!aborted) observer.error(err);
+          if (!aborted) zone.run(() => observer.error(err));
         });
 
       return () => {
