@@ -146,6 +146,11 @@ export class PayrollService {
   }
 
   // ---------------- POST Endpoints ----------------
+  updateGeneralSettings(id: number, payload: any): Observable<any> {
+    return this.http.put(`${this.baseUrl}/x/api/v2/hr/generalSettings/${id}`, payload)
+      .pipe(catchError(this.handleError));
+  }
+
   postGeneralSettings(payload: any): Observable<any> {
     return this.http.post(`${this.baseUrl}/x/api/v2/hr/generalSettings`, payload)
       .pipe(catchError(this.handleError));

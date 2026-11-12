@@ -93,14 +93,14 @@
       <div class="flex flex-col gap-1">
         <label class="text-[12px] text-gray-500">Period Month</label>
         <select class="bg-white border border-gray-200 rounded-md px-2 py-2" [(ngModel)]="createForm.periodMonth">
-          <option *ngFor="let month of monthNames; let i = index" [value]="i + 1">{{ month }}</option>
+          <option *ngFor="let month of monthNames; let i = index" [ngValue]="i + 1">{{ month }}</option>
         </select>
       </div>
 
       <div class="flex flex-col gap-1">
         <label class="text-[12px] text-gray-500">Period Year</label>
         <select class="bg-white border border-gray-200 rounded-md px-2 py-2" [(ngModel)]="createForm.periodYear">
-          <option *ngFor="let year of years" [value]="year">{{ year }}</option>
+          <option *ngFor="let year of years" [ngValue]="year">{{ year }}</option>
         </select>
       </div>
 

@@ -5,17 +5,24 @@
     {{ toastMsg }}
   </div>
 
-  <!-- Reapproval confirm modal -->
-  <div class="corr-modal-overlay" *ngIf="showReapproveConfirm">
+  <!-- Save confirm modal -->
+  <div class="corr-modal-overlay" *ngIf="showConfirm">
     <div class="corr-modal">
-      <h3 class="corr-modal-title"><i class="fas fa-paper-plane"></i> Re-submit for Approval</h3>
-      <p class="corr-modal-desc">{{ dirtyCount }} correction(s) will be saved and the payroll run will be re-submitted to the approval workflow.</p>
-      <textarea class="corr-modal-note" [(ngModel)]="reapproveNote" rows="3" placeholder="Reason for corrections (optional)…"></textarea>
+      <h3 class="corr-modal-title"><i class="fas fa-save"></i> Save corrections</h3>
+      <p class="corr-modal-desc">
+        {{ toSave.length }} correction(s) will be saved as ad-hoc adjustments for {{ periodLabel }}.
+        They are applied when {{ periodLabel }} payroll is generated again, so regenerate it before approving.
+        The run itself is not changed or approved here.
+      </p>
+      <label *ngIf="overPayCount" class="corr-modal-desc flex items-start gap-2 text-amber-800">
+        <input type="checkbox" class="mt-1" [(ngModel)]="confirmOverPay" />
+        {{ overPayCount }} deduction(s) are more than the employee's net pay on this run. I've checked them and want to deduct them anyway.
+      </label>
       <div class="corr-modal-actions">
-        <button class="corr-btn corr-btn--ghost" (click)="showReapproveConfirm = false" [disabled]="saving">Cancel</button>
-        <button class="corr-btn" (click)="confirmReapproval()" [disabled]="saving">
-          <i class="fas" [class.fa-paper-plane]="!saving" [class.fa-spinner]="saving" [class.fa-spin]="saving"></i>
-          {{ saving ? 'Submitting…' : 'Confirm & Re-submit' }}
+        <button class="corr-btn corr-btn--ghost" (click)="showConfirm = false" [disabled]="saving">Cancel</button>
+        <button class="corr-btn" (click)="saveCorrections()" [disabled]="saving || (overPayCount > 0 && !confirmOverPay)">
+          <i class="fas" [class.fa-save]="!saving" [class.fa-spinner]="saving" [class.fa-spin]="saving"></i>
+          {{ saving ? 'Saving…' : 'Save corrections' }}
         </button>
       </div>
     </div>
@@ -23,7 +30,10 @@
 
   <div class="corr-header">
     <h2 class="corr-title">Payroll Correction</h2>
-    <p class="corr-sub">Edit individual payroll entries after generation. Changes trigger a re-approval workflow.</p>
+    <p class="corr-sub">
+      Add a correction for an employee in a generated run. Each one is saved as an ad-hoc addition or deduction
+      for the run's month, and is applied when that month's payroll is generated again.
+    </p>
   </div>
 
   <!-- Run selector -->
@@ -36,60 +46,75 @@
     </select>
   </div>
 
+  <div *ngIf="locked" class="corr-card text-[13px] text-red-700 bg-red-50 border border-red-200">
+    <i class="fas fa-lock"></i>
+    {{ periodLabel }} payroll is already approved, so corrections to it would never be paid.
+    Add them to a later month on the Ad-hoc screen instead.
+  </div>
+
   <!-- Toolbar -->
-  <div class="corr-toolbar" *ngIf="entries.length">
+  <div class="corr-toolbar" *ngIf="entries.length && !locked">
     <input type="text" class="corr-search" [(ngModel)]="searchTerm" placeholder="Search employee…" />
     <div class="corr-toolbar-right">
-      <span class="corr-dirty-badge" *ngIf="dirtyCount">{{ dirtyCount }} modified</span>
+      <span class="corr-dirty-badge" *ngIf="incompleteCount > 0">{{ incompleteCount }} need an amount and a reason</span>
+      <span class="corr-dirty-badge" *ngIf="toSave.length">{{ toSave.length }} to save</span>
       <button class="corr-btn corr-btn--ghost" (click)="resetAll()" [disabled]="!dirtyCount">Reset All</button>
-      <button class="corr-btn" (click)="saveCorrections()" [disabled]="!dirtyCount">
-        <i class="fas fa-save"></i> Save &amp; Re-submit
+      <button class="corr-btn" (click)="openConfirm()" [disabled]="!toSave.length">
+        <i class="fas fa-save"></i> Save corrections
       </button>
     </div>
   </div>
 
   <!-- Table -->
-  <div class="corr-table-wrap" *ngIf="filteredEntries.length">
+  <div class="corr-table-wrap" *ngIf="filteredEntries.length && !locked">
     <table class="corr-table">
       <thead>
         <tr>
           <th>Employee</th>
-          <th>Original Gross</th>
-          <th>Original Deductions</th>
-          <th>Original Net</th>
-          <th>Adjusted Deductions</th>
-          <th>Adjusted Net</th>
-          <th>Variance</th>
-          <th>Note</th>
+          <th>Gross</th>
+          <th>Deductions</th>
+          <th>Net on run</th>
+          <th>Correction</th>
+          <th>Amount (₦)</th>
+          <th>Net after</th>
+          <th>Reason</th>
           <th></th>
         </tr>
       </thead>
       <tbody>
-        <tr *ngFor="let entry of filteredEntries" [class.corr-row--dirty]="entry.dirty">
+        <tr *ngFor="let entry of filteredEntries" [class.corr-row--dirty]="isFilled(entry)">
           <td class="corr-name">{{ entry.name }}</td>
-          <td>{{ fmt(entry.originalGross) }}</td>
-          <td>{{ fmt(entry.originalDeductions) }}</td>
-          <td>{{ fmt(entry.originalNet) }}</td>
+          <td>{{ fmt(entry.gross) }}</td>
+          <td>{{ fmt(entry.deductions) }}</td>
+          <td [class.corr-minus]="entry.net <= 0">{{ fmt(entry.net) }}</td>
           <td>
-            <input type="number" class="corr-input" [(ngModel)]="entry.adjustedDeductions" (ngModelChange)="markDirty(entry)" min="0" />
+            <select class="corr-input" [(ngModel)]="entry.operationType">
+              <option value="DEDUCTION">Deduct</option>
+              <option value="ADDITION">Add</option>
+            </select>
           </td>
           <td>
-            <input type="number" class="corr-input corr-input--net" [(ngModel)]="entry.adjustedNet" (ngModelChange)="markDirty(entry)" min="0" />
+            <input type="number" class="corr-input" [(ngModel)]="entry.amount" min="0" />
           </td>
-          <td [class.corr-plus]="netDiff(entry) > 0" [class.corr-minus]="netDiff(entry) < 0">
-            {{ netDiff(entry) >= 0 ? '+' : '' }}{{ fmt(netDiff(entry)) }}
+          <td [class.corr-plus]="newNet(entry) > entry.net" [class.corr-minus]="newNet(entry) <= 0">
+            {{ fmt(newNet(entry)) }}
+            <span *ngIf="isOverPay(entry)" class="block text-[11px] text-amber-700">More than net pay</span>
+            <span *ngIf="isDuplicate(entry)" class="block text-[11px] text-amber-700">Already saved</span>
           </td>
           <td>
-            <input type="text" class="corr-note" [(ngModel)]="entry.note" (ngModelChange)="markDirty(entry)" placeholder="Reason…" />
+            <input type="text" class="corr-note" [(ngModel)]="entry.note" placeholder="Reason…" />
           </td>
           <td>
-            <button class="corr-reset-btn" *ngIf="entry.dirty" (click)="resetEntry(entry)" title="Reset">
+            <button class="corr-reset-btn" *ngIf="entry.amount || entry.note" (click)="resetEntry(entry)" title="Reset">
               <i class="fas fa-undo"></i>
             </button>
           </td>
         </tr>
       </tbody>
     </table>
+    <p class="text-[11px] text-gray-500 px-3 py-2">
+      "Net after" is an estimate: PAYE and pension are worked out again on the new gross when the run is regenerated.
+    </p>
   </div>
 
   <div class="corr-empty" *ngIf="!loading && !entries.length && !selectedRunId">

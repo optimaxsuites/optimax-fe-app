@@ -228,16 +228,23 @@ export class HrSettingsComponent implements OnInit {
     this.loadPayrollSettings();
   }
 
+  /** The general settings record payroll and the other screens read (getGeneralSettingsById: id 1). */
+  private payrollSettingsRecord: any = null;
+  payrollSaveWarning = '';
+
+  /**
+   * Loads the settings record the rest of the app reads (id 1, else the oldest one) and every field
+   * this form edits, toggles and allowance defaults included, so a reload shows what was saved.
+   */
   loadPayrollSettings(): void {
     this.payrollSettingsLoading = true;
-    this.payrollService.getGeneralSettings(1, 1).subscribe({
+    this.payrollService.getGeneralSettings(1, 50).subscribe({
       next: (res: any) => {
-        const s = Array.isArray(res) ? res[0] : (res?.content?.[0] ?? res);
-        if (s) {
-          this.payrollConfig.payDay = s.payDay ?? s.payday ?? 25;
-          this.payrollConfig.lockDay = s.lockDay ?? s.lockdate ?? 20;
-          this.payrollConfig.workingDaysPerMonth = s.workingDaysPerMonth ?? 22;
-        }
+        const list: any[] = Array.isArray(res) ? res : (res?.content ?? (res && typeof res === 'object' ? [res] : []));
+        const s = list.find(r => Number(r?.id) === 1)
+          ?? [...list].sort((a, b) => (Number(a?.id) || 0) - (Number(b?.id) || 0))[0];
+        this.payrollSettingsRecord = s ?? null;
+        if (s) this.applyPayrollSettings(s);
         this.payrollSettingsLoading = false;
       },
       error: () => {
@@ -246,23 +253,83 @@ export class HrSettingsComponent implements OnInit {
     });
   }
 
+  private applyPayrollSettings(s: any): void {
+    this.payrollConfig.payDay = s.payDay ?? s.payday ?? 25;
+    this.payrollConfig.lockDay = s.lockDay ?? s.lockdate ?? 20;
+    this.payrollConfig.workingDaysPerMonth = s.workingDaysPerMonth ?? 22;
+    const toggles = this.parseObject(s.deductions);
+    if (toggles) {
+      for (const key of Object.keys(this.deductionToggles)) {
+        if (typeof toggles[key] === 'boolean') this.deductionToggles[key] = toggles[key];
+      }
+    }
+    const allowances = this.parseObject(s.allowanceDefaults);
+    if (allowances) {
+      for (const key of Object.keys(this.allowanceDefaults)) {
+        const v = Number(allowances[key]);
+        if (Number.isFinite(v)) this.allowanceDefaults[key] = v;
+      }
+    }
+  }
+
+  /** The server may hand objects back as JSON text. */
+  private parseObject(value: any): Record<string, any> | null {
+    if (value && typeof value === 'object') return value;
+    if (typeof value === 'string') { try { const o = JSON.parse(value); return o && typeof o === 'object' ? o : null; } catch { return null; } }
+    return null;
+  }
+
+  /**
+   * Updates the existing settings record (keeping fields this form doesn't show, such as the salary
+   * input mode); creates one only when none exists. Then reads it back to confirm what the server kept.
+   */
   savePayrollSettings(): void {
     this.payrollSettingsSaving = true;
+    this.payrollSaveWarning = '';
+    const existing = this.payrollSettingsRecord;
     const payload = {
+      ...(existing || {}),
       payDay: this.payrollConfig.payDay,
       lockDay: this.payrollConfig.lockDay,
       workingDaysPerMonth: this.payrollConfig.workingDaysPerMonth,
-      deductions: this.deductionToggles,
-      allowanceDefaults: this.allowanceDefaults,
+      deductions: { ...this.deductionToggles },
+      allowanceDefaults: { ...this.allowanceDefaults },
     };
-    this.payrollService.postGeneralSettings(payload).subscribe({
-      next: () => {
-        this.payrollSettingsSaving = false;
-        this.payrollSaveSuccess = true;
-        setTimeout(() => { this.payrollSaveSuccess = false; }, 2500);
+    const save$ = existing?.id != null
+      ? this.payrollService.updateGeneralSettings(existing.id, payload)
+      : this.payrollService.postGeneralSettings(payload);
+    save$.subscribe({
+      next: (saved: any) => {
+        const id = saved?.id ?? existing?.id;
+        const verify$ = id != null ? this.payrollService.getGeneralSettingsById(id) : null;
+        if (!verify$) { this.finishPayrollSave(saved); return; }
+        verify$.subscribe({
+          next: (record: any) => this.finishPayrollSave(record),
+          error: () => this.finishPayrollSave(saved),
+        });
       },
-      error: () => { this.payrollSettingsSaving = false; }
+      error: (err: any) => {
+        this.payrollSettingsSaving = false;
+        this.payrollSaveWarning = `Not saved: ${err?.error?.message || err?.status || 'the server refused the change'}.`;
+      }
     });
+  }
+
+  /** Shows success, or which settings the server didn't keep (it may not store toggles or allowance defaults). */
+  private finishPayrollSave(record: any): void {
+    this.payrollSettingsSaving = false;
+    if (record && typeof record === 'object') this.payrollSettingsRecord = record;
+    const lost: string[] = [];
+    const toggles = this.parseObject(record?.deductions);
+    if (!toggles || Object.keys(this.deductionToggles).some(k => toggles[k] !== this.deductionToggles[k])) lost.push('statutory deduction toggles');
+    const allowances = this.parseObject(record?.allowanceDefaults);
+    if (!allowances || Object.keys(this.allowanceDefaults).some(k => Number(allowances[k]) !== this.allowanceDefaults[k])) lost.push('default allowances');
+    if (lost.length) {
+      this.payrollSaveWarning = `Pay dates saved, but the server didn't keep the ${lost.join(' or ')}. They need adding to the general settings record on the backend.`;
+    } else {
+      this.payrollSaveSuccess = true;
+      setTimeout(() => { this.payrollSaveSuccess = false; }, 2500);
+    }
   }
 
   loadDevices(): void {

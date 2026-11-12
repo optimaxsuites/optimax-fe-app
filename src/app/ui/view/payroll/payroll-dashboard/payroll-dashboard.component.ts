@@ -4,6 +4,7 @@ import { Subscription, forkJoin } from 'rxjs';
 import { catchError, of } from 'rxjs';
 import { PayrollService } from '../../../service/payroll.service';
 import { v4 as uuidV4 } from 'uuid';
+import { PAID_STATUSES } from '../../../service/pay-eligibility';
 
 interface MonthBar {
   label: string;
@@ -128,9 +129,10 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
     return (run.payrollApprovalInstance?.status || run.status || 'DRAFT').toUpperCase();
   }
 
+  /** Employees paid by default (pay-eligibility.ts): active, on probation or on (paid) leave. */
   private activeOnly(emps: any[]): any[] {
     return emps.filter((e: any) =>
-      (e.employee?.employeeStatus ?? e.employeeStatus ?? 'ACTIVE') === 'ACTIVE'
+      PAID_STATUSES.includes(String(e.employee?.employeeStatus ?? e.employeeStatus ?? 'ACTIVE').toUpperCase())
     );
   }
 

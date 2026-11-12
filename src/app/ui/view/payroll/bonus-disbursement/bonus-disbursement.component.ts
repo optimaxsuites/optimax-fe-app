@@ -3,6 +3,7 @@ import { Subscription, forkJoin } from 'rxjs';
 import { catchError, of } from 'rxjs';
 import { PayrollService } from '../../../service/payroll.service';
 import { EmployeeService } from '../../../service/employee.service';
+import { isDuplicateAdjustment, isMonthLocked } from '../../../service/payroll-adjustments';
 
 type BonusStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAID';
 type BonusSource = 'BONUS' | 'COMMISSION' | 'INCENTIVE' | 'AWARD';
@@ -18,6 +19,11 @@ interface BonusEntry {
   verdict?: string;
   createdAt?: string;
   applied?: boolean;
+  /** Payroll month (1–12) and year it is paid in. */
+  periodMonth?: number;
+  periodYear?: number;
+  /** The record as the server sent it, so an approval sends every field back unchanged. */
+  raw?: any;
 }
 
 @Component({
@@ -39,7 +45,13 @@ export class BonusDisbursementComponent implements OnInit, OnDestroy {
     sourceType: 'BONUS' as BonusSource,
     amount: null as number | null,
     reason: '',
+    periodMonth: new Date().getMonth() + 1,
+    periodYear: new Date().getFullYear(),
   };
+  readonly monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  readonly years = [new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1];
+  /** Payroll runs, to stop bonuses being added to a month that's already approved. */
+  payrollRuns: any[] = [];
 
   // Approval panel
   approvingId: number | null = null;
@@ -57,6 +69,9 @@ export class BonusDisbursementComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
+    this.subs.add(this.payrollService.getPayrollGenerationResponses(1, 200).pipe(catchError(() => of([]))).subscribe((res: any) => {
+      this.payrollRuns = Array.isArray(res) ? res : (res?.content ?? []);
+    }));
     this.loadData();
   }
 
@@ -72,7 +87,9 @@ export class BonusDisbursementComponent implements OnInit, OnDestroy {
         next: ({ bonuses, employees }) => {
           this.employees = (employees as any[]) ?? [];
           const rawBonuses: any[] = Array.isArray(bonuses) ? bonuses : (bonuses as any)?.content ?? [];
-          this.bonuses = rawBonuses.map(b => ({
+          // Ad-hocs and queries (fines, deductions) share this store; this screen handles bonuses only.
+          const isBonus = (b: any) => this.sourceTypes.includes(String(b?.sourceType ?? 'BONUS').toUpperCase() as BonusSource);
+          this.bonuses = rawBonuses.filter(isBonus).map(b => ({
             id: b.id,
             employeeId: b.employeeId ?? b.employee?.id,
             employeeName: b.employee
@@ -85,6 +102,9 @@ export class BonusDisbursementComponent implements OnInit, OnDestroy {
             verdict: b.verdict ?? '',
             createdAt: b.createdAt ?? '',
             applied: !!b.applied,
+            periodMonth: b.periodMonth != null ? +b.periodMonth : undefined,
+            periodYear: b.periodYear != null ? +b.periodYear : undefined,
+            raw: b,
           }));
           this.loading = false;
         },
@@ -107,18 +127,44 @@ export class BonusDisbursementComponent implements OnInit, OnDestroy {
     return '₦' + Number(v).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  /** Why the form can't be submitted: month already approved, or the same bonus already recorded. */
+  get formProblem(): string {
+    const f = this.form;
+    const month = Number(f.periodMonth), year = Number(f.periodYear);
+    if (isMonthLocked(this.payrollRuns, month, year)) {
+      return `${this.monthNames[month - 1]} ${year} payroll is already approved, so this would never be paid. Choose a later month.`;
+    }
+    if (f.employeeId && f.amount && f.reason.trim() && isDuplicateAdjustment(this.bonuses.map(b => ({ ...(b.raw || {}), employeeId: b.employeeId, operationType: 'ADDITION', amount: b.amount, reason: b.reason, periodMonth: b.periodMonth, periodYear: b.periodYear })), {
+      employeeId: f.employeeId, operationType: 'ADDITION', amount: Number(f.amount), periodMonth: month, periodYear: year, reason: f.reason,
+    })) {
+      return 'This employee already has this bonus for that month.';
+    }
+    return '';
+  }
+
+  periodLabel(b: BonusEntry): string {
+    return b.periodMonth ? `${this.monthNames[b.periodMonth - 1].slice(0, 3)} ${b.periodYear ?? ''}`.trim() : 'No pay month';
+  }
+
   totalApproved(): number { return this.approved.reduce((s, b) => s + b.amount, 0); }
 
   submitNew(): void {
     if (!this.form.employeeId || !this.form.amount || !this.form.reason.trim()) {
       this.showAlert('Fill all fields: employee, amount, and reason.', 'error'); return;
     }
+    const problem = this.formProblem;
+    if (problem) { this.showAlert(problem, 'error'); return; }
     this.submitting = true;
+    // The pay month and operation type tell payroll which run pays it and that it adds to pay,
+    // the same fields an ad-hoc carries (they share one store).
     const payload = {
       employeeId: this.form.employeeId,
       sourceType: this.form.sourceType,
+      operationType: 'ADDITION',
       amount: this.form.amount,
       reason: this.form.reason,
+      periodMonth: Number(this.form.periodMonth),
+      periodYear: Number(this.form.periodYear),
       status: 'PENDING',
       applied: false,
     };
@@ -133,8 +179,11 @@ export class BonusDisbursementComponent implements OnInit, OnDestroy {
           amount: this.form.amount!,
           reason: this.form.reason,
           status: 'PENDING',
+          periodMonth: payload.periodMonth,
+          periodYear: payload.periodYear,
+          raw: { ...payload, id: created?.id },
         });
-        this.form = { employeeId: null, sourceType: 'BONUS', amount: null, reason: '' };
+        this.form = { ...this.form, employeeId: null, amount: null, reason: '' };
         this.submitting = false;
         this.activeTab = 'pending';
         this.showAlert('Bonus entry created and pending approval.', 'success');
@@ -156,7 +205,10 @@ export class BonusDisbursementComponent implements OnInit, OnDestroy {
     if (!bonus) return;
     this.submitting = true;
     const newStatus: BonusStatus = this.approvalAction === 'approve' ? 'APPROVED' : 'REJECTED';
-    const payload = { ...bonus, status: newStatus, verdict: this.approvalComment };
+    // Send the full record back, not this screen's summary of it, so fields this screen doesn't show
+    // (pay month, operation type…) aren't lost if the server replaces the whole record.
+    const { raw, employeeName, ...summary } = bonus;
+    const payload = { ...(raw ?? summary), employeeId: bonus.employeeId, status: newStatus, verdict: this.approvalComment };
     this.payrollService.updateEmployeePayrollBonus(this.approvingId, payload).subscribe({
       next: () => {
         bonus.status = newStatus;
