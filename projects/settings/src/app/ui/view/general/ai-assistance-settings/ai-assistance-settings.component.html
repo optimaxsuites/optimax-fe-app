@@ -1,0 +1,65 @@
+<div class="ai-panel">
+
+  <div class="ai-panel__header">
+    <div class="ai-panel__title-row">
+      <div class="ai-panel__icon-wrap">
+        <i class="fas fa-robot"></i>
+      </div>
+      <div>
+        <h3 class="ai-panel__title">AI Assistance</h3>
+        <p class="ai-panel__subtitle">Manage AI-powered features across the application</p>
+      </div>
+    </div>
+    <span class="ai-badge" [class.ai-badge--active]="aiEnabled" [class.ai-badge--disabled]="!aiEnabled">
+      {{ aiEnabled ? 'Active' : 'Disabled' }}
+    </span>
+  </div>
+
+  <div class="ai-panel__body">
+
+    <!-- Master Toggle -->
+    <div class="ai-setting-row">
+      <div class="ai-setting-row__info">
+        <p class="ai-setting-row__name">Enable AI Assistant</p>
+        <p class="ai-setting-row__desc">
+          Activates the AI assistant across the entire application, including chat, suggestions, and smart features.
+        </p>
+      </div>
+      <label class="ai-toggle">
+        <input
+          type="checkbox"
+          [(ngModel)]="aiEnabled"
+          (ngModelChange)="onMasterToggle()"
+        />
+        <span class="ai-toggle__slider"></span>
+      </label>
+    </div>
+
+    <!-- Warning note when master is off -->
+    <div class="ai-note" *ngIf="!aiEnabled">
+      <i class="fas fa-info-circle ai-note__icon"></i>
+      <span>AI features will be hidden across the entire application. Reload the page to apply.</span>
+    </div>
+
+    <!-- Floating Button Toggle -->
+    <div class="ai-setting-row" [class.ai-setting-row--muted]="!aiEnabled">
+      <div class="ai-setting-row__info">
+        <p class="ai-setting-row__name">Floating Assistant Button</p>
+        <p class="ai-setting-row__desc">
+          Shows a floating action button on every page for quick access to the AI assistant.
+        </p>
+      </div>
+      <label class="ai-toggle">
+        <input
+          type="checkbox"
+          [(ngModel)]="floatingEnabled"
+          (ngModelChange)="onFloatingToggle()"
+          [disabled]="!aiEnabled"
+        />
+        <span class="ai-toggle__slider"></span>
+      </label>
+    </div>
+
+  </div>
+
+</div>

@@ -7,6 +7,7 @@ import { ProfileComponent } from '../profile/profile.component';
 import { BranchesComponent } from '../../pos/branches/branches.component';
 import { ActivatedRoute } from '@angular/router';
 import { SmtpSetupComponent } from '../smtp-setup/smtp-setup.component';
+import { AiAssistanceSettingsComponent } from '../ai-assistance-settings/ai-assistance-settings.component';
 
 @Component({
   selector: 'app-general-settings',
@@ -46,6 +47,13 @@ export class GeneralSettingsComponent implements OnInit {
       subSetting: ['SMTP configuration', 'Sender address', 'Email templates', 'Mailing preferences'],
       icon: 'fas fa-envelope',
       component: SmtpSetupComponent,
+    },
+    {
+      name: 'AI Assistance',
+      key: 'ai-assistance',
+      subSetting: ['Enable/disable AI features', 'Floating assistant button'],
+      icon: 'fas fa-robot',
+      component: AiAssistanceSettingsComponent,
     },
   ];
 
