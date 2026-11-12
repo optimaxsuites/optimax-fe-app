@@ -1,0 +1,73 @@
+<div class="cfg-wrap" *ngIf="!loading; else loadingTpl">
+
+  <div class="cfg-header">
+    <div class="cfg-header-icon"><i class="fas fa-handshake"></i></div>
+    <div>
+      <h2 class="cfg-header-title">Vendor Management Configuration</h2>
+      <p class="cfg-header-desc">Set onboarding document requirements, portal access defaults, and payment terms limits.</p>
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">Compliance Requirements</h3>
+
+    <div class="cfg-row cfg-row-toggle">
+      <span class="cfg-label">Require CAC document</span>
+      <label class="cfg-toggle">
+        <input type="checkbox" [(ngModel)]="requireCacDocument" />
+        <span class="cfg-toggle-slider"></span>
+      </label>
+    </div>
+
+    <div class="cfg-row cfg-row-toggle">
+      <span class="cfg-label">Require tax clearance</span>
+      <label class="cfg-toggle">
+        <input type="checkbox" [(ngModel)]="requireTaxClearance" />
+        <span class="cfg-toggle-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">Portal Access</h3>
+
+    <div class="cfg-row cfg-row-toggle">
+      <span class="cfg-label">Portal access on by default for new vendors</span>
+      <label class="cfg-toggle">
+        <input type="checkbox" [(ngModel)]="portalAccessDefault" />
+        <span class="cfg-toggle-slider"></span>
+      </label>
+    </div>
+
+    <div class="cfg-row cfg-row-toggle">
+      <span class="cfg-label">Auto-send portal invite on approval</span>
+      <label class="cfg-toggle">
+        <input type="checkbox" [(ngModel)]="autoSendPortalInvite" />
+        <span class="cfg-toggle-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">Payment Terms</h3>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="maxPaymentTermsDays">Max payment terms (days)</label>
+      <input class="cfg-input" id="maxPaymentTermsDays" type="number" min="1"
+             [(ngModel)]="maxPaymentTermsDays" />
+    </div>
+  </div>
+
+  <div class="cfg-footer">
+    <span class="cfg-saved-msg" *ngIf="saved">Changes saved.</span>
+    <span class="cfg-error-msg" *ngIf="error">{{ error }}</span>
+    <button class="cfg-btn" (click)="save()" [disabled]="saving">
+      {{ saving ? 'Saving…' : 'Save changes' }}
+    </button>
+  </div>
+
+</div>
+
+<ng-template #loadingTpl>
+  <div class="cfg-loading">Loading…</div>
+</ng-template>

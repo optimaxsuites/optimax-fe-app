@@ -8,7 +8,8 @@ export function normalizeName(value: unknown): string {
  * that starts with the other (e.g. "Christian" / "Christianity"). Undefined when nothing matches.
  */
 export function findIdByName(items: any[], name: string | undefined): number | undefined {
-  const wanted = normalizeName(name);
+  const abbrevMap: Record<string, string> = { f: 'female', m: 'male' };
+  const wanted = abbrevMap[normalizeName(name)] ?? normalizeName(name);
   if (!wanted) return undefined;
   const exact = items.find((item) => normalizeName(item?.name) === wanted);
   if (exact) return exact.id;

@@ -107,20 +107,7 @@ export class AdminCreationFormComponent implements OnChanges {
   ) {  }
 
   ngOnInit(): void {
-   
 
-    this.metadataService.ensureMetaLoaded();
-    this.metadataService.departments$.subscribe(data => { this.departments = data; this.applyImportLookups(); });
-    this.metadataService.levels$.subscribe(data =>
-      this.levels = (data || []).map((l: any) => ({ ...l, displayLabel: l.position?.trim() || l.name }))
-    )
-   this.metadataService.employment$.subscribe(data => { this.employments = data; this.applyImportLookups(); });
-    this.metadataService.gender$.subscribe(data => { this.gender = data; this.applyImportLookups(); });
-    this.metadataService.maritalStatuses$.subscribe(data => (this.maritalStatuses = data));
-    this.metadataService.religions$.subscribe(data => (this.religions = data));
-    this.metadataService.nextOfKinRelationships$.subscribe(data => (this.nextOfKinRelationships = data));
-   this.loadEmployees();
-   
     this.basicForm = this.fb.group({
       firstName: ['',Validators.required ],
       lastName: ['',Validators.required ],
@@ -178,6 +165,18 @@ export class AdminCreationFormComponent implements OnChanges {
 
     this.fetchRoles();
     this.updateSupervisorValidators();
+
+    this.metadataService.ensureMetaLoaded();
+    this.metadataService.departments$.subscribe(data => { this.departments = data; this.applyImportLookups(); });
+    this.metadataService.levels$.subscribe(data =>
+      this.levels = (data || []).map((l: any) => ({ ...l, displayLabel: l.position?.trim() || l.name }))
+    );
+    this.metadataService.employment$.subscribe(data => { this.employments = data; this.applyImportLookups(); });
+    this.metadataService.gender$.subscribe(data => { this.gender = data; this.applyImportLookups(); });
+    this.metadataService.maritalStatuses$.subscribe(data => (this.maritalStatuses = data));
+    this.metadataService.religions$.subscribe(data => (this.religions = data));
+    this.metadataService.nextOfKinRelationships$.subscribe(data => (this.nextOfKinRelationships = data));
+    this.loadEmployees();
 
     if (this.importData) {
       setTimeout(() => this.applyImportData(), 0);
@@ -600,6 +599,13 @@ private setProbationValidators(): void {
 
   addNewEmployee(shouldRedirect: boolean){
   this.applyImportLookups();
+  console.log('[AddEmployee] basicForm values:', this.basicForm.getRawValue());
+  console.log('[AddEmployee] employeeForm values:', this.employeeForm.getRawValue());
+  console.log('[AddEmployee] basicForm valid:', this.basicForm.valid, '| errors:', JSON.stringify(this.basicForm.errors));
+  Object.keys(this.basicForm.controls).forEach(key => {
+    const c = this.basicForm.get(key);
+    if (c?.invalid) console.log(`  [invalid] ${key}: value=${JSON.stringify(c.value)} errors=${JSON.stringify(c.errors)}`);
+  });
   if (!this.basicForm.valid || !this.employeeForm.valid) {
     this.basicForm.markAllAsTouched();
     this.employeeForm.markAllAsTouched();
@@ -680,6 +686,7 @@ private setProbationValidators(): void {
     password: string
   ): void {
     if (userId) newEmployee.userId = userId;
+    console.log('[AddEmployee] FINAL PAYLOAD:', JSON.stringify(newEmployee, null, 2));
     const formData = new FormData();
     formData.append('employee', JSON.stringify(newEmployee));
     this.employeeService.addEmployee(formData).subscribe({

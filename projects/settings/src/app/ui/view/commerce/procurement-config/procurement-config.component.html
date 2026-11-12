@@ -1,0 +1,67 @@
+<div class="cfg-wrap" *ngIf="!loading; else loadingTpl">
+
+  <div class="cfg-header">
+    <div class="cfg-header-icon"><i class="fas fa-shopping-cart"></i></div>
+    <div>
+      <h2 class="cfg-header-title">Procurement Configuration</h2>
+      <p class="cfg-header-desc">Configure RFQ rules, vendor quote thresholds, LPO numbering, and GRN requirements.</p>
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">RFQ Settings</h3>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="rfqClosingDays">RFQ closing (days)</label>
+      <input class="cfg-input" id="rfqClosingDays" type="number" min="1"
+             [(ngModel)]="rfqClosingDays" />
+    </div>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="minVendorQuotes">Min vendor quotes required</label>
+      <input class="cfg-input" id="minVendorQuotes" type="number" min="1"
+             [(ngModel)]="minVendorQuotes" />
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">Auto-Approval</h3>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="autoApproveBelowNgn">Auto-approve below (NGN, 0 = disabled)</label>
+      <input class="cfg-input" id="autoApproveBelowNgn" type="number" min="0"
+             [(ngModel)]="autoApproveBelowNgn" />
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">LPO Settings</h3>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="lpoNumberPrefix">LPO number prefix</label>
+      <input class="cfg-input" id="lpoNumberPrefix" type="text"
+             [(ngModel)]="lpoNumberPrefix" />
+    </div>
+
+    <div class="cfg-row cfg-row-toggle">
+      <span class="cfg-label">Require GRN before payment</span>
+      <label class="cfg-toggle">
+        <input type="checkbox" [(ngModel)]="requireGrnBeforePayment" />
+        <span class="cfg-toggle-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="cfg-footer">
+    <span class="cfg-saved-msg" *ngIf="saved">Changes saved.</span>
+    <span class="cfg-error-msg" *ngIf="error">{{ error }}</span>
+    <button class="cfg-btn" (click)="save()" [disabled]="saving">
+      {{ saving ? 'Saving…' : 'Save changes' }}
+    </button>
+  </div>
+
+</div>
+
+<ng-template #loadingTpl>
+  <div class="cfg-loading">Loading…</div>
+</ng-template>

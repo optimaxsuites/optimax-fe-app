@@ -1,6 +1,11 @@
 import { Component, OnInit, Type } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { HrNotificationsComponent } from '../../hr/hr-notifications/hr-notifications.component';
+import { SalesConfigComponent } from '../sales-config/sales-config.component';
+import { ProcurementConfigComponent } from '../procurement-config/procurement-config.component';
+import { InventoryConfigComponent } from '../inventory-config/inventory-config.component';
+import { VendorMgmtConfigComponent } from '../vendor-mgmt-config/vendor-mgmt-config.component';
+import { LogisticsConfigComponent } from '../logistics-config/logistics-config.component';
 
 @Component({
   selector: 'app-commerce-settings',
@@ -26,27 +31,27 @@ export class CommerceSettingsComponent implements OnInit {
     },
     {
       name: 'Sales Configuration', key: 'sales-config', icon: 'fas fa-receipt',
-      component: null, inputs: {},
+      component: SalesConfigComponent, inputs: {},
       subSetting: ['Quote settings', 'Invoice preferences', 'Payment terms'],
     },
     {
       name: 'Procurement Configuration', key: 'procurement-config', icon: 'fas fa-shopping-cart',
-      component: null, inputs: {},
+      component: ProcurementConfigComponent, inputs: {},
       subSetting: ['RFQ templates', 'Vendor defaults', 'Approval chains'],
     },
     {
       name: 'Inventory Configuration', key: 'inventory-config', icon: 'fas fa-boxes',
-      component: null, inputs: {},
+      component: InventoryConfigComponent, inputs: {},
       subSetting: ['Reorder thresholds', 'Warehouse settings', 'Stock tracking'],
     },
     {
       name: 'Vendor Management', key: 'vendor-mgmt-config', icon: 'fas fa-handshake',
-      component: null, inputs: {},
+      component: VendorMgmtConfigComponent, inputs: {},
       subSetting: ['Onboarding rules', 'Compliance settings', 'Portal access'],
     },
     {
       name: 'Logistics Configuration', key: 'logistics-config', icon: 'fas fa-truck',
-      component: null, inputs: {},
+      component: LogisticsConfigComponent, inputs: {},
       subSetting: ['Routing rules', 'Delivery zones', 'Rider settings'],
     },
   ];

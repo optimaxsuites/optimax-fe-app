@@ -1,0 +1,63 @@
+<div class="cfg-wrap" *ngIf="!loading; else loadingTpl">
+
+  <div class="cfg-header">
+    <div class="cfg-header-icon"><i class="fas fa-truck"></i></div>
+    <div>
+      <h2 class="cfg-header-title">Logistics Configuration</h2>
+      <p class="cfg-header-desc">Configure route limits, rider delivery caps, time windows, and auto-reassignment rules.</p>
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">Route Limits</h3>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="maxStopsPerRoute">Max stops per route</label>
+      <input class="cfg-input" id="maxStopsPerRoute" type="number" min="1"
+             [(ngModel)]="maxStopsPerRoute" />
+    </div>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="maxDeliveriesPerRiderPerDay">Max deliveries per rider per day</label>
+      <input class="cfg-input" id="maxDeliveriesPerRiderPerDay" type="number" min="1"
+             [(ngModel)]="maxDeliveriesPerRiderPerDay" />
+    </div>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="deliveryTimeWindowHours">Delivery time window (hours)</label>
+      <input class="cfg-input" id="deliveryTimeWindowHours" type="number" min="1"
+             [(ngModel)]="deliveryTimeWindowHours" />
+    </div>
+  </div>
+
+  <div class="cfg-section">
+    <h3 class="cfg-section-title">Failure Handling</h3>
+
+    <div class="cfg-row">
+      <label class="cfg-label" for="failedDeliveryRetryAttempts">Failed delivery retry attempts</label>
+      <input class="cfg-input" id="failedDeliveryRetryAttempts" type="number" min="0"
+             [(ngModel)]="failedDeliveryRetryAttempts" />
+    </div>
+
+    <div class="cfg-row cfg-row-toggle">
+      <span class="cfg-label">Auto-reassign on rider inactivity</span>
+      <label class="cfg-toggle">
+        <input type="checkbox" [(ngModel)]="autoReassignOnInactivity" />
+        <span class="cfg-toggle-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="cfg-footer">
+    <span class="cfg-saved-msg" *ngIf="saved">Changes saved.</span>
+    <span class="cfg-error-msg" *ngIf="error">{{ error }}</span>
+    <button class="cfg-btn" (click)="save()" [disabled]="saving">
+      {{ saving ? 'Saving…' : 'Save changes' }}
+    </button>
+  </div>
+
+</div>
+
+<ng-template #loadingTpl>
+  <div class="cfg-loading">Loading…</div>
+</ng-template>
