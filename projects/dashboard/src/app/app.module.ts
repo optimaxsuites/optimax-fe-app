@@ -56,6 +56,7 @@ import {
 } from './ui/sharedComponent/service/auth-service/auth0-shim';
 import { AuthInterceptor } from './ui/sharedComponent/service/auth-service/auth.interceptor.service';
 import { OptimaxaiComponent } from './optimax-ai/optimax-ai.component';
+import { AiAssistantComponent } from './ai-assistant/ai-assistant.component';
 import { CommunicationComponent } from './communication/communication.component';
 import { AnalyticsComponent } from './analytics/analytics.component';
 // import { MarkdownPipe } from './optimax-ai/optimax-ai.component';
@@ -111,6 +112,7 @@ import { CommunicationReuseStrategy } from './communication/communication-reuse.
     FeedComponent,
     MeetingsAppointmentsComponent,
     DashUserProfileComponent,
+    AiAssistantComponent,
   ],
   imports: [
     MarkdownModule.forRoot(),

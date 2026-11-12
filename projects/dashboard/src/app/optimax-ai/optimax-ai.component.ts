@@ -5,9 +5,7 @@ import {
   ViewChild,
   ElementRef,
   AfterViewChecked,
-  ChangeDetectorRef,
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { AiChatApiService, AiSession } from '../ui/services/ai-chat-api.service';
 import { Subscription } from 'rxjs';
 
@@ -17,6 +15,7 @@ export interface UiChatMessage {
   text: string;
   time: string;
   loading?: boolean;
+  streaming?: boolean;
   error?: boolean;
 }
 
@@ -33,6 +32,7 @@ interface SuggestedPrompt {
 })
 export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   @ViewChild('chatContainer') chatContainer!: ElementRef;
+  @ViewChild('chatInput') chatInputRef!: ElementRef;
 
   sessions: AiSession[] = [];
   activeSessionId: number | null = null;
@@ -42,9 +42,12 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   showWelcome = true;
   loadingMessages = false;
   deletingId: number | null = null;
+  renamingId: number | null = null;
+  renameValue = '';
 
   private streamSub?: Subscription;
-  private scrollPending = false;
+  private shouldScroll = false;
+  private activeStreamMsg: UiChatMessage | null = null;
 
   suggestedPrompts: SuggestedPrompt[] = [
     {
@@ -58,13 +61,13 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
       icon: `<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>`,
     },
     {
-      label: 'Staff headcount by department',
+      label: 'Headcount by department',
       prompt: 'Give me a breakdown of employee count by department',
       icon: `<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>`,
     },
     {
-      label: "Who was absent this week?",
-      prompt: "Show me attendance records for this week — who was absent or late?",
+      label: 'Who was absent this week?',
+      prompt: 'Show me attendance records for this week — who was absent or late?',
       icon: `<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`,
     },
     {
@@ -79,10 +82,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     },
   ];
 
-  constructor(
-    private chatApi: AiChatApiService,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  constructor(private chatApi: AiChatApiService) {}
 
   ngOnInit() {
     this.loadSessions();
@@ -93,20 +93,17 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   }
 
   ngAfterViewChecked() {
-    if (this.scrollPending) {
+    if (this.shouldScroll) {
       this.scrollToBottom();
-      this.scrollPending = false;
+      this.shouldScroll = false;
     }
   }
 
-  // ── Session management ────────────────────────────────────────────────────
+  // ── Sessions ──────────────────────────────────────────────────────────────
 
   loadSessions() {
     this.chatApi.listSessions().subscribe({
-      next: (s) => {
-        this.sessions = s;
-        this.cdr.markForCheck();
-      },
+      next: (s) => (this.sessions = s),
       error: () => {},
     });
   }
@@ -118,7 +115,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.activeSessionId = session.id;
         this.messages = [];
         this.showWelcome = false;
-        this.cdr.markForCheck();
+        setTimeout(() => this.chatInputRef?.nativeElement?.focus(), 100);
       },
     });
   }
@@ -138,13 +135,9 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
           time: this.formatTime(m.createdAt),
         }));
         this.loadingMessages = false;
-        this.scrollPending = true;
-        this.cdr.markForCheck();
+        this.shouldScroll = true;
       },
-      error: () => {
-        this.loadingMessages = false;
-        this.cdr.markForCheck();
-      },
+      error: () => (this.loadingMessages = false),
     });
   }
 
@@ -160,12 +153,26 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
           this.showWelcome = true;
         }
         this.deletingId = null;
-        this.cdr.markForCheck();
       },
-      error: () => {
-        this.deletingId = null;
-        this.cdr.markForCheck();
+      error: () => (this.deletingId = null),
+    });
+  }
+
+  startRename(id: number, currentTitle: string, event: MouseEvent) {
+    event.stopPropagation();
+    this.renamingId = id;
+    this.renameValue = currentTitle;
+  }
+
+  commitRename(id: number) {
+    if (!this.renameValue.trim()) { this.renamingId = null; return; }
+    this.chatApi.renameSession(id, this.renameValue.trim()).subscribe({
+      next: (s) => {
+        const idx = this.sessions.findIndex((x) => x.id === id);
+        if (idx !== -1) this.sessions[idx] = s;
+        this.renamingId = null;
       },
+      error: () => (this.renamingId = null),
     });
   }
 
@@ -176,7 +183,6 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.activeSessionId = session.id;
         this.messages = [];
         this.showWelcome = false;
-        this.cdr.markForCheck();
         setTimeout(() => this.sendMessage(prompt), 60);
       },
     });
@@ -192,16 +198,16 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.messages.push({ sender: 'user', text: text.trim(), time: timeStr });
     this.newChatMessage = '';
     this.aiTyping = true;
-    this.scrollPending = true;
+    this.shouldScroll = true;
 
-    const placeholder: UiChatMessage = {
-      sender: 'ai',
-      text: '',
-      time: timeStr,
-      loading: true,
-    };
+    // Reset textarea height
+    if (this.chatInputRef?.nativeElement) {
+      this.chatInputRef.nativeElement.style.height = 'auto';
+    }
+
+    const placeholder: UiChatMessage = { sender: 'ai', text: '', time: timeStr, loading: true };
     this.messages.push(placeholder);
-    this.cdr.markForCheck();
+    this.activeStreamMsg = placeholder;
 
     let accumulated = '';
     this.streamSub?.unsubscribe();
@@ -212,29 +218,44 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
           accumulated += event.data;
           placeholder.text = accumulated;
           placeholder.loading = false;
-          this.scrollPending = true;
-          this.cdr.markForCheck();
+          placeholder.streaming = true;
+          this.shouldScroll = true;
         } else if (event.type === 'done') {
           placeholder.text = event.data || accumulated;
           placeholder.loading = false;
+          placeholder.streaming = false;
           this.aiTyping = false;
-          this.scrollPending = true;
-          // refresh session list so title updates
+          this.activeStreamMsg = null;
+          this.shouldScroll = true;
           this.loadSessions();
-          this.cdr.markForCheck();
         }
       },
-      error: (err) => {
+      error: () => {
         placeholder.text = 'Something went wrong. Please try again.';
         placeholder.loading = false;
+        placeholder.streaming = false;
         placeholder.error = true;
         this.aiTyping = false;
-        this.cdr.markForCheck();
+        this.activeStreamMsg = null;
       },
       complete: () => {
         placeholder.loading = false;
+        placeholder.streaming = false;
         this.aiTyping = false;
-        this.cdr.markForCheck();
+        this.activeStreamMsg = null;
+      },
+    });
+  }
+
+  sendWelcomeMessage() {
+    if (!this.newChatMessage.trim()) return;
+    this.chatApi.createSession().subscribe({
+      next: (session) => {
+        this.sessions.unshift(session);
+        this.activeSessionId = session.id;
+        this.messages = [];
+        this.showWelcome = false;
+        this.sendMessage(this.newChatMessage);
       },
     });
   }
@@ -244,16 +265,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   handleEnterWelcome(event: KeyboardEvent) {
     if (event.shiftKey) return;
     event.preventDefault();
-    this.chatApi.createSession().subscribe({
-      next: (session) => {
-        this.sessions.unshift(session);
-        this.activeSessionId = session.id;
-        this.messages = [];
-        this.showWelcome = false;
-        this.cdr.markForCheck();
-        this.sendMessage(this.newChatMessage);
-      },
-    });
+    this.sendWelcomeMessage();
   }
 
   handleEnterChat(event: KeyboardEvent) {
@@ -272,27 +284,36 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     navigator.clipboard.writeText(text).catch(() => {});
   }
 
-  downloadText(text: string, sessionTitle: string) {
-    const blob = new Blob([text], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${sessionTitle.replace(/[^a-z0-9]/gi, '_')}_chat.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
   downloadConversation() {
     const title = this.activeSession?.title || 'chat';
     const lines = this.messages.map(
-      (m) => `[${m.sender === 'user' ? 'You' : 'OptimaXAI'} ${m.time}]\n${m.text}`
+      (m) => `[${m.sender === 'user' ? 'You' : 'OptimaXAI'} · ${m.time}]\n${m.text}`
     );
-    this.downloadText(lines.join('\n\n---\n\n'), title);
+    const blob = new Blob([lines.join('\n\n---\n\n')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${title.replace(/[^a-z0-9]/gi, '_')}_chat.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   get activeSession(): AiSession | undefined {
     return this.sessions.find((s) => s.id === this.activeSessionId);
   }
+
+  formatSessionDate(iso: string): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    const now = new Date();
+    const diff = now.getTime() - d.getTime();
+    if (diff < 86_400_000) return 'Today';
+    if (diff < 172_800_000) return 'Yesterday';
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  }
+
+  trackById(_: number, item: UiChatMessage) { return item.id ?? item.time + item.text; }
+  trackBySessionId(_: number, item: AiSession) { return item.id; }
 
   private scrollToBottom() {
     try {
@@ -310,12 +331,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   private formatTime(isoString: string): string {
     if (!isoString) return '';
     try {
-      return new Date(isoString).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return '';
-    }
+      return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch { return ''; }
   }
 }
