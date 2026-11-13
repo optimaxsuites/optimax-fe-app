@@ -1,4 +1,5 @@
 import {
+  ChangeDetectorRef,
   Component,
   OnInit,
   OnDestroy,
@@ -6,6 +7,7 @@ import {
   ElementRef,
   AfterViewChecked,
 } from '@angular/core';
+import { marked } from 'marked';
 import { AiChatApiService, AiSession } from '../ui/services/ai-chat-api.service';
 import { CollaborationService, CollabChannel } from '../ui/services/collaboration.service';
 import { Subscription } from 'rxjs';
@@ -15,6 +17,7 @@ export interface UiChatMessage {
   uid: string;
   sender: 'user' | 'ai';
   text: string;
+  renderedHtml?: string;
   time: string;
   isoTime?: string;
   loading?: boolean;
@@ -49,6 +52,37 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   renamingId: number | null = null;
   renameValue = '';
 
+  // Context panel
+  ctxTab: 'data' | 'tools' | 'history' = 'data';
+  expandedGroup: string | null = null;
+
+  toggleGroup(label: string) {
+    this.expandedGroup = this.expandedGroup === label ? null : label;
+  }
+
+  isGroupCollapsed(label: string): boolean {
+    return this.expandedGroup !== label;
+  }
+
+  // AI model selection
+  selectedModel = 'gpt-4o-mini';
+  readonly availableModels = [
+    { id: 'gpt-4o',          label: 'GPT-4o',         desc: 'Most capable, balanced' },
+    { id: 'gpt-4o-mini',     label: 'GPT-4o Mini',    desc: 'Fast · recommended' },
+    { id: 'gpt-4-turbo',     label: 'GPT-4 Turbo',    desc: 'High precision' },
+    { id: 'gpt-3.5-turbo',   label: 'GPT-3.5 Turbo',  desc: 'Ultra-fast, basic tasks' },
+  ];
+  activeCalls: { name: string; done: boolean }[] = [];
+  sessionToolCalls: { name: string; time: string }[] = [];
+
+  readonly erpModules = [
+    { id: 'hr',         label: 'HR & People' },
+    { id: 'pos',        label: 'Point of Sale' },
+    { id: 'sales',      label: 'Sales' },
+    { id: 'expense',    label: 'Expenses' },
+    { id: 'accounting', label: 'Accounting' },
+  ];
+
   // Share modal
   shareModalOpen = false;
   shareModalMsg: UiChatMessage | null = null;
@@ -70,6 +104,8 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   emailTo = '';
   emailSubject = '';
   emailBody = '';
+
+  showScrollBtn = false;
 
   private streamSub?: Subscription;
   private shouldScroll = false;
@@ -108,7 +144,27 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     },
   ];
 
-  constructor(private chatApi: AiChatApiService, private collabService: CollaborationService) {}
+  constructor(
+    private chatApi: AiChatApiService,
+    private collabService: CollaborationService,
+    private cdr: ChangeDetectorRef,
+  ) {}
+
+  private renderMd(text: string): string {
+    if (!text) return '';
+    try {
+      return marked.parse(text, { async: false }) as string;
+    } catch {
+      return `<pre style="white-space:pre-wrap">${text}</pre>`;
+    }
+  }
+
+  onChatScroll() {
+    const el = this.chatContainer?.nativeElement;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    this.showScrollBtn = distFromBottom > 160;
+  }
 
   ngOnInit() {
     this.loadSessions();
@@ -157,6 +213,8 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.showWelcome = false;
     this.messages = [];
     this.loadingMessages = true;
+    this.activeCalls = [];
+    this.sessionToolCalls = [];
     this.chatApi.getMessages(id).subscribe({
       next: (msgs) => {
         this.messages = msgs.map((m) => ({
@@ -164,11 +222,13 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
           uid: this.genUid(),
           sender: m.role === 'user' ? 'user' : 'ai' as const,
           text: m.content,
+          renderedHtml: m.role !== 'user' ? this.renderMd(m.content) : undefined,
           time: this.formatTime(m.createdAt),
           isoTime: m.createdAt,
         }));
         this.loadingMessages = false;
         this.shouldScroll = true;
+        setTimeout(() => this.scrollToBottom(), 80);
       },
       error: () => (this.loadingMessages = false),
     });
@@ -238,6 +298,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.newChatMessage = '';
     this.aiTyping = true;
     this.shouldScroll = true;
+    this.activeCalls = [];
 
     // Reset textarea height
     if (this.chatInputRef?.nativeElement) {
@@ -251,20 +312,53 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     let accumulated = '';
     this.streamSub?.unsubscribe();
 
-    this.streamSub = this.chatApi.streamMessage(sessionId, text.trim()).subscribe({
+    this.streamSub = this.chatApi.streamMessage(sessionId, text.trim(), this.selectedModel).subscribe({
       next: (event) => {
-        if (event.type === 'token') {
+        if (event.type === 'tool_start') {
+          if (!this.activeCalls.find(c => c.name === event.data)) {
+            this.activeCalls = [...this.activeCalls, { name: event.data, done: false }];
+          }
+        } else if (event.type === 'tool_done') {
+          this.activeCalls = this.activeCalls.map(c =>
+            c.name === event.data ? { ...c, done: true } : c
+          );
+          this.sessionToolCalls.unshift({ name: event.data, time: this.nowTime() });
+        } else if (event.type === 'token') {
+          if (this.activeCalls.length > 0) this.activeCalls = [];
           accumulated += event.data;
           placeholder.text = accumulated;
           placeholder.loading = false;
           placeholder.streaming = true;
           this.shouldScroll = true;
         } else if (event.type === 'done') {
-          placeholder.text = event.data || accumulated;
-          placeholder.loading = false;
-          placeholder.streaming = false;
+          const idx = this.messages.indexOf(placeholder);
+          const finalHtml = this.renderMd(accumulated);
+          if (idx !== -1) {
+            this.messages[idx] = {
+              ...placeholder,
+              text: accumulated,
+              renderedHtml: finalHtml,
+              loading: false,
+              streaming: false,
+            };
+            this.messages = [...this.messages];
+          } else {
+            // placeholder was somehow evicted — push a fresh message
+            this.messages = [...this.messages, {
+              uid: placeholder.uid,
+              sender: 'ai' as const,
+              text: accumulated,
+              renderedHtml: finalHtml,
+              time: placeholder.time,
+              isoTime: placeholder.isoTime,
+              loading: false,
+              streaming: false,
+            }];
+          }
+          this.cdr.detectChanges();
           this.aiTyping = false;
           this.activeStreamMsg = null;
+          this.activeCalls = [];
           this.shouldScroll = true;
           this.loadSessions();
         }
@@ -272,18 +366,30 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
       error: (err: unknown) => {
         const detail = err instanceof Error ? err.message : String(err);
         console.error('[OptimaXAI stream error]', detail);
-        placeholder.text = `Something went wrong: ${detail}`;
-        placeholder.loading = false;
-        placeholder.streaming = false;
-        placeholder.error = true;
+        const idx = this.messages.indexOf(placeholder);
+        if (idx !== -1) {
+          this.messages[idx] = { ...placeholder, text: `Something went wrong: ${detail}`, loading: false, streaming: false, error: true };
+          this.messages = [...this.messages];
+        }
         this.aiTyping = false;
         this.activeStreamMsg = null;
+        this.activeCalls = [];
       },
       complete: () => {
-        placeholder.loading = false;
-        placeholder.streaming = false;
+        const idx = this.messages.indexOf(placeholder);
+        if (idx !== -1 && placeholder.streaming) {
+          this.messages[idx] = {
+            ...placeholder,
+            renderedHtml: this.renderMd(placeholder.text),
+            loading: false,
+            streaming: false,
+          };
+          this.messages = [...this.messages];
+          this.cdr.detectChanges();
+        }
         this.aiTyping = false;
         this.activeStreamMsg = null;
+        this.activeCalls = [];
       },
     });
   }
@@ -417,7 +523,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   private loadShareChannels() {
     this.shareLoadingChannels = true;
-    const myId = parseInt(sessionStorage.getItem('userid') || '0', 10);
+    const myId = parseInt(sessionStorage.getItem('userid') || sessionStorage.getItem('userId') || '0', 10);
     this.collabService.getHomeChannels().subscribe({
       next: (res) => {
         const all = res.channels || [];
@@ -429,15 +535,16 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         for (const ch of dmChs) {
           const m = ch.name.match(dmPat)!;
           const a = parseInt(m[1], 10), b = parseInt(m[2], 10);
-          idMap.set(a === myId ? b : a, ch.id);
+          const resolvedId = Number(ch.channelId ?? ch.id ?? 0);
+          if (resolvedId) idMap.set(a === myId ? b : a, resolvedId);
         }
 
         if (idMap.size > 0) {
           this.collabService.getUsersInfo(Array.from(idMap.keys())).subscribe({
             next: (users) => {
               this.dmPeople = Array.from(idMap.entries()).map(([uid, chId]) => {
-                const u = users.find(x => x.userId === uid);
-                return { userId: uid, name: u?.fullname || u?.username || `User ${uid}`, channelId: chId };
+                const u = users.find(x => Number(x.userId) === Number(uid));
+                return { userId: uid, name: u?.fullname || u?.username || u?.email || `User ${uid}`, channelId: chId };
               });
             },
             error: () => {
@@ -459,9 +566,14 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.shareError = '';
     const userId = parseInt(sessionStorage.getItem('userid') || '0', 10);
     const sessionTitle = this.activeSession?.title || 'OptimaXAI';
-    const content = `**[${sessionTitle}]** ${this.shareModalMsg.text}`;
+    const module = this.getSessionModule(sessionTitle);
+    const content =
+      `**OptimaXAI Insight · ${module}**\n` +
+      `*${sessionTitle}*\n\n` +
+      `${this.shareModalMsg.text}\n\n` +
+      `— Shared from OptimaXAI`;
     this.collabService.sendMessage({
-      channelId: this.shareTargetChannelId,
+      channelId: this.shareTargetChannelId!,
       senderUserId: userId,
       content,
       messageType: 'TEXT',
@@ -507,30 +619,20 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     return this.sessions.find((s) => s.id === this.activeSessionId);
   }
 
-  get groupedSessions(): { label: string; sessions: AiSession[] }[] {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const yesterday = today - 86_400_000;
-    const last7 = today - 7 * 86_400_000;
-    const last30 = today - 30 * 86_400_000;
-
-    const buckets: { label: string; sessions: AiSession[] }[] = [
-      { label: 'Today', sessions: [] },
-      { label: 'Yesterday', sessions: [] },
-      { label: 'Last 7 days', sessions: [] },
-      { label: 'Last 30 days', sessions: [] },
-      { label: 'Earlier', sessions: [] },
+  get groupedSessions(): { label: string; color: string; sessions: AiSession[] }[] {
+    const buckets: { label: string; color: string; id: string; sessions: AiSession[] }[] = [
+      { id: 'HR',         label: 'HR & People',  color: '#059669', sessions: [] },
+      { id: 'POS',        label: 'POS',          color: '#ea580c', sessions: [] },
+      { id: 'Sales',      label: 'Sales',        color: '#3b82f6', sessions: [] },
+      { id: 'Expense',    label: 'Expense',      color: '#9333ea', sessions: [] },
+      { id: 'Accounting', label: 'Accounting',   color: '#d97706', sessions: [] },
+      { id: 'AI',         label: 'General',      color: '#2e6276', sessions: [] },
     ];
 
     for (const s of this.sessions) {
-      const raw = s.updatedAt || s.createdAt;
-      const d = raw ? new Date(raw) : new Date(0);
-      const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-      if (day === today) buckets[0].sessions.push(s);
-      else if (day === yesterday) buckets[1].sessions.push(s);
-      else if (day >= last7) buckets[2].sessions.push(s);
-      else if (day >= last30) buckets[3].sessions.push(s);
-      else buckets[4].sessions.push(s);
+      const mod = this.getSessionModule(s.title);
+      const bucket = buckets.find(b => b.id === mod) ?? buckets[buckets.length - 1];
+      bucket.sessions.push(s);
     }
 
     return buckets.filter(g => g.sessions.length > 0);
@@ -565,11 +667,97 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     } catch { return ''; }
   }
 
+  getSessionIcon(title: string): string {
+    const t = title.toLowerCase();
+    if (/leave|time.?off|absence|vacation/i.test(t))
+      return `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>`;
+    if (/onboard|new.?hire|recruit/i.test(t))
+      return `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>`;
+    if (/staff|list|employee|headcount|department|hr|attend|profile/i.test(t))
+      return `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>`;
+    if (/pos|order|transaction|cart|counter/i.test(t))
+      return `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>`;
+    if (/sales|revenue|quotat|pipeline|b2b/i.test(t))
+      return `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>`;
+    if (/expense|spending|claim|cost|receipt/i.test(t))
+      return `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>`;
+    if (/account|journal|bank|ledger|reconcil|financ/i.test(t))
+      return `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`;
+    return `<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>`;
+  }
+
+  getSessionModule(title: string): string {
+    const t = title.toLowerCase();
+    if (/leave|time.?off|absence|onboard|recruit|employee|staff|hr|headcount|department|attend|profile/i.test(t)) return 'HR';
+    if (/pos|order|transaction|cart|counter/i.test(t)) return 'POS';
+    if (/sales|revenue|quotat|pipeline|b2b/i.test(t)) return 'Sales';
+    if (/expense|spending|claim|cost|receipt/i.test(t)) return 'Expense';
+    if (/account|journal|bank|ledger|reconcil|financ/i.test(t)) return 'Accounting';
+    return 'AI';
+  }
+
+  getSessionMeta(session: { title: string; updatedAt?: string; createdAt?: string }): string {
+    const module = this.getSessionModule(session.title);
+    const time = this.timeAgo(session.updatedAt || session.createdAt);
+    return `${module} · ${time || 'Now'}`;
+  }
+
+  resolveChannelId(ch: { id?: number; channelId?: number }): number {
+    return Number(ch.channelId ?? ch.id ?? 0);
+  }
+
+  getModuleBadge(title: string): { bg: string; fg: string; border: string; text: string } {
+    const m = this.getSessionModule(title);
+    const map: Record<string, { bg: string; fg: string; border: string; text: string }> = {
+      HR:         { bg: '#ecfdf5', fg: '#059669', border: '#bbf7d0', text: 'HR' },
+      POS:        { bg: '#fff7ed', fg: '#ea580c', border: '#fed7aa', text: 'POS' },
+      Sales:      { bg: '#eff6ff', fg: '#3b82f6', border: '#bfdbfe', text: 'SL' },
+      Expense:    { bg: '#fdf4ff', fg: '#9333ea', border: '#e9d5ff', text: 'EX' },
+      Accounting: { bg: '#fefce8', fg: '#d97706', border: '#fde68a', text: 'AC' },
+      AI:         { bg: '#eaf2f6', fg: '#2e6276', border: '#c3dbe5', text: 'AI' },
+    };
+    return map[m] ?? map['AI'];
+  }
+
+  toolLabel(name: string): string {
+    const labels: Record<string, string> = {
+      get_employees: 'Fetching employees',
+      get_departments: 'Fetching departments',
+      get_leave_requests: 'Fetching leave requests',
+      get_job_types: 'Fetching job types',
+      get_levels: 'Fetching levels',
+      get_genders: 'Fetching genders',
+      get_employee_detail: 'Fetching employee details',
+      get_attendance_summary: 'Fetching attendance',
+      count_employees_by_department: 'Counting by department',
+      get_pos_orders: 'Fetching POS orders',
+      get_pos_customers: 'Fetching POS customers',
+      get_sales_report: 'Fetching sales report',
+      get_sales_quotations: 'Fetching quotations',
+      get_expenses: 'Fetching expenses',
+      get_expense_summary: 'Fetching expense summary',
+      get_accounts: 'Fetching accounts',
+      get_journal_entries: 'Fetching journal entries',
+      get_bank_transactions: 'Fetching bank transactions',
+    };
+    return labels[name] || name.replace(/_/g, ' ');
+  }
+
+  get currentUser() {
+    const name = sessionStorage.getItem('fullname') || sessionStorage.getItem('username') || 'User';
+    const initials = name.split(' ').map((w: string) => w[0] || '').join('').toUpperCase().slice(0, 2) || 'U';
+    return { name, initials };
+  }
+
+  get tenantId(): string {
+    return sessionStorage.getItem('tenantId') || 'optimax';
+  }
+
   private genUid(): string {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
 
-  private scrollToBottom() {
+  scrollToBottom() {
     try {
       if (this.chatContainer) {
         this.chatContainer.nativeElement.scrollTop =

@@ -18,7 +18,7 @@ export interface AiMessage {
 }
 
 export interface SseEvent {
-  type: 'token' | 'done' | 'error';
+  type: 'token' | 'done' | 'error' | 'tool_start' | 'tool_done';
   data: string;
 }
 
@@ -87,7 +87,7 @@ export class AiChatApiService {
     );
   }
 
-  streamMessage(sessionId: number, message: string): Observable<SseEvent> {
+  streamMessage(sessionId: number, message: string, model?: string): Observable<SseEvent> {
     return new Observable<SseEvent>((observer) => {
       const tenantId = this.getTenantId();
       const userId = sessionStorage.getItem('userid') || sessionStorage.getItem('userId') || '';
@@ -104,7 +104,7 @@ export class AiChatApiService {
           'X-User-ID': userId,
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, ...(model ? { model } : {}) }),
         signal: controller.signal,
       })
         .then((response) => {
@@ -142,6 +142,10 @@ export class AiChatApiService {
                     } else if (currentEvent === 'error') {
                       zone.run(() => observer.error(new Error(data)));
                       return;
+                    } else if (currentEvent === 'tool_start') {
+                      zone.run(() => observer.next({ type: 'tool_start', data }));
+                    } else if (currentEvent === 'tool_done') {
+                      zone.run(() => observer.next({ type: 'tool_done', data }));
                     }
                     currentEvent = '';
                   }

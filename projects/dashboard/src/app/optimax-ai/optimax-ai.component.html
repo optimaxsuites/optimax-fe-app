@@ -1,4 +1,4 @@
-<div class="oai-shell">
+<div class="oai-shell" (click)="downloadMenuForMsg = null">
 
   <!-- ═══════════ SIDEBAR ═══════════ -->
   <aside class="oai-sidebar">
@@ -41,8 +41,17 @@
       </ng-container>
 
       <ng-container *ngFor="let group of groupedSessions">
-        <div class="oai-date-group-label">{{ group.label }}</div>
+        <button class="oai-date-group-label" (click)="toggleGroup(group.label)">
+          <span class="oai-group-dot" [style.background]="group.color"></span>
+          {{ group.label }}
+          <span class="oai-group-count">{{ group.sessions.length }}</span>
+          <svg class="oai-group-chevron" [class.collapsed]="isGroupCollapsed(group.label)"
+               width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
 
+        <ng-container *ngIf="!isGroupCollapsed(group.label)">
         <ng-container *ngFor="let s of group.sessions; trackBy: trackBySessionId">
           <!-- Rename input mode -->
           <div *ngIf="renamingId === s.id" class="oai-rename-wrap">
@@ -63,8 +72,15 @@
             [class.active]="s.id === activeSessionId"
             (click)="selectSession(s.id)"
           >
+            <div class="oai-session-icon"
+                 [style.background]="getModuleBadge(s.title).bg"
+                 [style.color]="getModuleBadge(s.title).fg"
+                 [style.border-color]="getModuleBadge(s.title).border">
+              <span class="oai-sidebar-mod-label">{{ getModuleBadge(s.title).text }}</span>
+            </div>
             <div class="oai-session-body">
               <p class="oai-session-title">{{ s.title }}</p>
+              <p class="oai-session-meta">{{ getSessionMeta(s) }}</p>
             </div>
             <div class="oai-session-actions">
               <span
@@ -89,9 +105,18 @@
             </div>
           </button>
         </ng-container>
+        </ng-container>
       </ng-container>
     </div>
 
+    <!-- Sidebar footer -->
+    <div class="oai-sidebar-footer">
+      <div class="oai-user-avatar">{{ currentUser.initials }}</div>
+      <div class="oai-user-info">
+        <div class="oai-user-name">{{ currentUser.name }}</div>
+        <div class="oai-user-role">{{ tenantId }}</div>
+      </div>
+    </div>
   </aside>
 
   <!-- ═══════════ MAIN ═══════════ -->
@@ -99,6 +124,17 @@
 
     <!-- ══ WELCOME SCREEN ══ -->
     <div *ngIf="showWelcome" class="oai-welcome">
+
+      <div class="oai-welcome-topbar">
+        <div class="oai-model-pill">
+          <span class="oai-model-dot"></span>
+          ERP Intelligence · Live data
+        </div>
+        <span class="oai-welcome-meta">
+          <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3"/></svg>
+          Response time ~2–5s
+        </span>
+      </div>
 
       <div class="oai-welcome-body">
         <!-- Hero -->
@@ -110,7 +146,7 @@
           </div>
           <h1 class="oai-hero-title">What do you want to know?</h1>
           <p class="oai-hero-sub">
-            OptimaXAI has live access to your HR, payroll, attendance, and department data.
+            OptimaXAI has live access to HR, POS, Sales, Expense, and Accounting data.
             Ask anything in plain language.
           </p>
         </div>
@@ -121,29 +157,29 @@
             <div class="oai-cap-icon hr">
               <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             </div>
-            <span class="oai-cap-title">HR Records</span>
-            <span class="oai-cap-desc">Employees, departments, job types, levels</span>
+            <span class="oai-cap-title">HR & Attendance</span>
+            <span class="oai-cap-desc">Employees, leave, departments, attendance</span>
           </button>
-          <button class="oai-cap-card" (click)="startWithSuggestion('Show me all pending leave requests')">
+          <button class="oai-cap-card" (click)="startWithSuggestion('What are our recent POS sales this week?')">
             <div class="oai-cap-icon leave">
-              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
             </div>
-            <span class="oai-cap-title">Leave & Attendance</span>
-            <span class="oai-cap-desc">Leave requests, approvals, clock-in records</span>
+            <span class="oai-cap-title">POS & Sales</span>
+            <span class="oai-cap-desc">Orders, revenue, customers, quotations</span>
           </button>
-          <button class="oai-cap-card" (click)="startWithSuggestion('Give me a breakdown of employee count by department')">
+          <button class="oai-cap-card" (click)="startWithSuggestion('Show me a summary of all expenses this month')">
             <div class="oai-cap-icon analytics">
-              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>
             </div>
-            <span class="oai-cap-title">Org Analytics</span>
-            <span class="oai-cap-desc">Headcount summaries and department breakdowns</span>
+            <span class="oai-cap-title">Expenses</span>
+            <span class="oai-cap-desc">Claims, spending records, approvals</span>
           </button>
-          <button class="oai-cap-card" (click)="startWithSuggestion('Show me the details for employee ID 1')">
+          <button class="oai-cap-card" (click)="startWithSuggestion('Show me the recent journal entries and bank transactions')">
             <div class="oai-cap-icon profile">
-              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2"/></svg>
+              <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </div>
-            <span class="oai-cap-title">Employee Profiles</span>
-            <span class="oai-cap-desc">Detailed staff records by ID or name</span>
+            <span class="oai-cap-title">Accounting</span>
+            <span class="oai-cap-desc">Accounts, journal entries, bank transactions</span>
           </button>
         </div>
 
@@ -214,7 +250,7 @@
       </div>
 
       <!-- Messages area -->
-      <div class="oai-messages" #chatContainer (click)="downloadMenuForMsg = null">
+      <div class="oai-messages" #chatContainer (scroll)="onChatScroll()">
 
         <!-- Loading skeleton -->
         <div *ngIf="loadingMessages" class="oai-loading-msgs">
@@ -254,11 +290,22 @@
               </div>
 
               <div class="oai-ai-content">
-                <!-- Loading dots -->
-                <div *ngIf="msg.loading" class="oai-dots">
-                  <span class="oai-dot"></span>
-                  <span class="oai-dot"></span>
-                  <span class="oai-dot"></span>
+                <!-- Loading: tool call pills → then dots fallback -->
+                <div *ngIf="msg.loading" class="oai-loading-area">
+                  <ng-container *ngIf="activeCalls.length > 0; else defaultDots">
+                    <div *ngFor="let call of activeCalls" class="oai-tool-pill" [class.done]="call.done">
+                      <span *ngIf="!call.done" class="oai-tool-spin"></span>
+                      <svg *ngIf="call.done" width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                      {{ toolLabel(call.name) }}
+                    </div>
+                  </ng-container>
+                  <ng-template #defaultDots>
+                    <div class="oai-dots">
+                      <span class="oai-dot"></span>
+                      <span class="oai-dot"></span>
+                      <span class="oai-dot"></span>
+                    </div>
+                  </ng-template>
                 </div>
 
                 <!-- Error -->
@@ -278,8 +325,10 @@
                     <span class="oai-response-time" [title]="msg.time">{{ timeAgo(msg.isoTime) || msg.time }}</span>
                   </div>
                   <div class="oai-response-body oai-md">
-                    <markdown [data]="msg.text"></markdown>
-                    <span *ngIf="msg.streaming" class="oai-cursor"></span>
+                    <div class="oai-stream-plain"
+                         [style.display]="msg.streaming ? 'block' : 'none'">{{ msg.text }}<span class="oai-cursor" [style.display]="msg.streaming ? 'inline-block' : 'none'"></span></div>
+                    <div [style.display]="msg.streaming ? 'none' : 'block'"
+                         [innerHTML]="msg.renderedHtml || ''"></div>
                   </div>
                 </div>
 
@@ -325,6 +374,14 @@
 
         </ng-container>
 
+        <!-- Scroll-to-bottom sticky button -->
+        <div class="oai-scroll-anchor" *ngIf="showScrollBtn">
+          <button class="oai-scroll-bottom-btn" (click)="scrollToBottom(); showScrollBtn = false" title="Scroll to latest">
+            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+            </svg>
+          </button>
+        </div>
         <div style="height:12px"></div>
       </div>
 
@@ -360,6 +417,126 @@
 
     </div>
   </main>
+
+  <!-- ═══════════ CONTEXT PANEL ═══════════ -->
+  <div class="oai-ctx-panel">
+
+    <div class="oai-ctx-header">
+      <span class="oai-ctx-title">Live Context</span>
+      <div class="oai-ctx-tabs">
+        <button class="oai-ctx-tab" [class.active]="ctxTab === 'data'" (click)="ctxTab = 'data'">Data</button>
+        <button class="oai-ctx-tab" [class.active]="ctxTab === 'tools'" (click)="ctxTab = 'tools'">
+          Tools
+          <span *ngIf="sessionToolCalls.length > 0" class="oai-ctx-badge-count">{{ sessionToolCalls.length }}</span>
+        </button>
+        <button class="oai-ctx-tab" [class.active]="ctxTab === 'history'" (click)="ctxTab = 'history'">History</button>
+      </div>
+    </div>
+
+    <div class="oai-ctx-body">
+
+      <!-- ── Data tab ── -->
+      <ng-container *ngIf="ctxTab === 'data'">
+
+        <div class="oai-ctx-card" *ngIf="activeSession">
+          <div class="oai-ctx-card-title">Session</div>
+          <div class="oai-ctx-stat">
+            <span class="oai-ctx-stat-label">Messages</span>
+            <span class="oai-ctx-stat-value">{{ messages.length }}</span>
+          </div>
+          <div class="oai-ctx-stat">
+            <span class="oai-ctx-stat-label">Tenant</span>
+            <span class="oai-ctx-stat-value tenant">{{ tenantId }}</span>
+          </div>
+          <div class="oai-ctx-stat">
+            <span class="oai-ctx-stat-label">Started</span>
+            <span class="oai-ctx-stat-value">{{ timeAgo(activeSession.createdAt) }}</span>
+          </div>
+        </div>
+
+        <div class="oai-ctx-card">
+          <div class="oai-ctx-card-title">Active Modules</div>
+          <div *ngFor="let m of erpModules" class="oai-ctx-stat">
+            <span class="oai-ctx-stat-label">{{ m.label }}</span>
+            <span class="oai-ctx-badge active">Live</span>
+          </div>
+        </div>
+
+      </ng-container>
+
+      <!-- ── Tools tab ── -->
+      <ng-container *ngIf="ctxTab === 'tools'">
+
+        <!-- Model selector -->
+        <div class="oai-ctx-card">
+          <div class="oai-ctx-card-title">AI Model</div>
+          <div *ngFor="let m of availableModels"
+               class="oai-model-row"
+               [class.selected]="selectedModel === m.id"
+               (click)="selectedModel = m.id">
+            <div class="oai-model-radio">
+              <span class="oai-model-radio-dot" *ngIf="selectedModel === m.id"></span>
+            </div>
+            <div class="oai-model-info">
+              <span class="oai-model-name">{{ m.label }}</span>
+              <span class="oai-model-desc">{{ m.desc }}</span>
+            </div>
+            <span *ngIf="selectedModel === m.id" class="oai-model-active-badge">Active</span>
+          </div>
+        </div>
+
+        <!-- Running now -->
+        <div class="oai-ctx-card" *ngIf="activeCalls.length > 0">
+          <div class="oai-ctx-card-title">Running now</div>
+          <div *ngFor="let c of activeCalls" class="oai-ctx-stat">
+            <span class="oai-ctx-stat-label">{{ toolLabel(c.name) }}</span>
+            <span *ngIf="!c.done" class="oai-tool-spin-sm"></span>
+            <svg *ngIf="c.done" width="12" height="12" fill="none" stroke="#059669" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          </div>
+        </div>
+
+        <!-- ERP tool call log -->
+        <div class="oai-ctx-card">
+          <div class="oai-ctx-card-title">ERP Tools Used</div>
+          <div *ngIf="sessionToolCalls.length === 0" class="oai-ctx-empty">No tool calls yet</div>
+          <div *ngFor="let tc of sessionToolCalls" class="oai-ctx-stat">
+            <span class="oai-ctx-stat-label small">{{ toolLabel(tc.name) }}</span>
+            <span class="oai-ctx-tool-time">{{ tc.time }}</span>
+          </div>
+        </div>
+
+      </ng-container>
+
+      <!-- ── History tab ── -->
+      <ng-container *ngIf="ctxTab === 'history'">
+
+        <div class="oai-ctx-card oai-ctx-history-card">
+          <div class="oai-ctx-card-title">Recent Sessions</div>
+          <div *ngIf="sessions.length === 0" class="oai-ctx-empty">No sessions yet</div>
+          <button
+            *ngFor="let s of sessions | slice:0:7"
+            class="oai-ctx-session-item"
+            [class.active]="s.id === activeSessionId"
+            (click)="selectSession(s.id); showWelcome = false"
+          >
+            <div class="oai-ctx-session-icon"
+                 [style.background]="getModuleBadge(s.title).bg"
+                 [style.color]="getModuleBadge(s.title).fg"
+                 [style.border-color]="getModuleBadge(s.title).border">
+              <span class="oai-ctx-mod-label">{{ getModuleBadge(s.title).text }}</span>
+            </div>
+            <div class="oai-ctx-session-info">
+              <span class="oai-ctx-session-title">{{ s.title }}</span>
+              <span class="oai-ctx-session-date">{{ getSessionModule(s.title) }} · {{ timeAgo(s.updatedAt || s.createdAt) || 'Now' }}</span>
+            </div>
+          </button>
+        </div>
+
+      </ng-container>
+
+    </div>
+  </div>
+
 </div>
 
 <!-- ═══ SHARE TO COLLABORATION MODAL ═══ -->
@@ -399,13 +576,13 @@
         <button
           *ngFor="let ch of filteredShareChannels"
           class="oai-share-channel-item"
-          [class.selected]="shareTargetChannelId === ch.id"
-          (click)="shareTargetChannelId = ch.id"
+          [class.selected]="shareTargetChannelId === resolveChannelId(ch)"
+          (click)="shareTargetChannelId = resolveChannelId(ch)"
         >
           <span class="oai-channel-icon">#</span>
           <span class="oai-channel-name">{{ ch.name }}</span>
           <span class="oai-channel-type">{{ ch.channelType | lowercase }}</span>
-          <svg class="oai-check" *ngIf="shareTargetChannelId === ch.id" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          <svg class="oai-check" *ngIf="shareTargetChannelId === resolveChannelId(ch)" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
         </button>
         <div *ngIf="filteredShareChannels.length === 0" class="oai-share-empty">No channels found</div>
       </div>
