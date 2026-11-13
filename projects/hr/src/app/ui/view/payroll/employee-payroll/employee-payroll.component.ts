@@ -236,9 +236,18 @@ generatePayrolls(onLoaded?: (records: any[]) => void){
         next: response => {
             const records: any[] = Array.isArray(response) ? response : (response?.content ?? []);
             this.payrollRecords = records;
-            this.runs = [...records].sort((a, b) => (+b.year - +a.year) || (+b.month - +a.month));
-            // Stay on the run being looked at (e.g. after approving it); otherwise open the newest.
-            this.selectRun(this.runs.find(r => keepRunId != null && String(r.id) === String(keepRunId)) ?? this.runs[0]);
+            // Newest month first. A month can end up with several runs (each Generate click may add one,
+            // sometimes with no employees), so within a month the runs that have employees come first.
+            const headcount = (r: any) => (Array.isArray(r?.employees) ? r.employees.length : 0);
+            this.runs = [...records].sort((a, b) =>
+              (+b.year - +a.year) || (+b.month - +a.month)
+              || (Number(headcount(b) > 0) - Number(headcount(a) > 0))
+              || ((Number(b?.id) || 0) - (Number(a?.id) || 0)));
+            // Stay on the run being looked at (e.g. after approving it) unless it has no one in it and
+            // another run does; otherwise open the newest run that has employees.
+            const kept = this.runs.find(r => keepRunId != null && String(r.id) === String(keepRunId));
+            const firstWithStaff = this.runs.find(r => headcount(r) > 0);
+            this.selectRun((kept && (headcount(kept) > 0 || !firstWithStaff) ? kept : null) ?? firstWithStaff ?? this.runs[0]);
             onLoaded?.(records);
         },
         error: err => {
@@ -297,9 +306,21 @@ selectRunById(runId: any): void {
     this.selectRun(this.runs.find(r => String(r.id) === String(runId)));
 }
 
+/** What the table says when it has no rows: no runs at all, a run with no employees, or no filter matches. */
+get emptyRunMessage(): string {
+    if (!this.runs.length) return 'No payrolls generated yet';
+    const count = Array.isArray(this.payrollInView?.employees) ? this.payrollInView.employees.length : 0;
+    if (!count) {
+      const other = this.runs.some(r => r !== this.payrollInView && (r?.employees?.length ?? 0) > 0);
+      return `This ${this.selectedMonth ?? ''} ${this.selectedYear ?? ''} run has no employees.${other ? ' Pick another run from the run picker above.' : ''}`.replace(/\s+/g, ' ');
+    }
+    return 'No employees match your search or filters';
+}
+
 runOptionLabel(run: any): string {
     const status = String(run?.payrollApprovalInstance?.status || run?.status || 'PENDING').toUpperCase();
-    return `${periodLabel(run?.month, run?.year)} · ${status}`;
+    const count = Array.isArray(run?.employees) ? run.employees.length : 0;
+    return `${periodLabel(run?.month, run?.year)} · ${status} · ${count ? `${count} employee${count === 1 ? '' : 's'}` : 'no employees'}`;
 }
 
 private rowName(row: any): string {
@@ -360,6 +381,17 @@ private buildEmployeeFullName(employee: any): string {
   /** Generates the run the menu item names: the current month (1–12) and year. Empty filters mean everyone. */
   generatePayrollSummary() {
     if (this.triggeredGeneration) return;
+    const existing = this.runs.filter(r => +r?.month === this.currentMonth && +r?.year === this.currentYear);
+    if (existing.length) {
+      const withStaff = existing.find(r => (r?.employees?.length ?? 0) > 0);
+      const detail = withStaff
+        ? `${this.currentMonthName} ${this.currentYear} already has a payroll run with ${withStaff.employees.length} employee(s) (${String(withStaff?.payrollApprovalInstance?.status || withStaff?.status || 'PENDING').toUpperCase()}).`
+        : `${this.currentMonthName} ${this.currentYear} already has ${existing.length} payroll run(s), but none has any employees.`;
+      if (!window.confirm(`${detail}\n\nGenerating again may add another run for the same month. Generate anyway?`)) {
+        if (withStaff) this.selectRun(withStaff);
+        return;
+      }
+    }
     this.triggeredGeneration = true;
     const payload = {
         month: this.currentMonth,
@@ -377,8 +409,11 @@ private buildEmployeeFullName(employee: any): string {
       })
     ).subscribe({
      next: (response: Payroll) => {
-        console.log(response)
-        if(response && response.employees.length){
+        const generatedCount = Array.isArray(response?.employees) ? response.employees.length : 0;
+        this.messageService.add(generatedCount
+          ? { severity: 'success', summary: 'Payroll generated', detail: `${this.currentMonthName} ${this.currentYear}: ${generatedCount} employee(s).`, key: this.toastKey }
+          : { severity: 'warn', summary: 'No employees in the generated run', detail: `The server generated ${this.currentMonthName} ${this.currentYear} payroll but included no employees. If this month was already generated, open that run from the run picker; otherwise check employees have a level with a salary structure.`, key: this.toastKey, life: 12000 });
+        if(generatedCount){
             const mailBody = {
                 name: `${this.currentUser.firstName} ${this.currentUser.lastName}` || 'there',
                 recieverEmail: this.currentUser.email || '',
