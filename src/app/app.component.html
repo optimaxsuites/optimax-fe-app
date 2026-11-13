@@ -5,6 +5,9 @@
 <!-- Global reminder bell — persists across all routes -->
 <app-reminder-bell></app-reminder-bell>
 
+<!-- Global AI floating assistant — only shown when authenticated -->
+<app-ai-assistant *ngIf="isLoggedIn"></app-ai-assistant>
+
 <div *ngIf="isLoading" class="fixed inset-0 flex items-center justify-center bg-white z-50 pointer-events-none">
     <span class="text-[#2EB270] font-bold text-xl animate-pulse">Loading...</span>
   </div>

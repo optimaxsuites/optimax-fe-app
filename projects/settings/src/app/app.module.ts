@@ -121,6 +121,7 @@ import { ProcurementConfigComponent } from './ui/view/commerce/procurement-confi
 import { InventoryConfigComponent } from './ui/view/commerce/inventory-config/inventory-config.component';
 import { VendorMgmtConfigComponent } from './ui/view/commerce/vendor-mgmt-config/vendor-mgmt-config.component';
 import { LogisticsConfigComponent } from './ui/view/commerce/logistics-config/logistics-config.component';
+import { AiAssistanceSettingsComponent } from './ui/view/general/ai-assistance-settings/ai-assistance-settings.component';
 // import { DrawerModule } from 'primeng/drawer';
 //
 
@@ -188,6 +189,7 @@ import { LogisticsConfigComponent } from './ui/view/commerce/logistics-config/lo
     InventoryConfigComponent,
     VendorMgmtConfigComponent,
     LogisticsConfigComponent,
+    AiAssistanceSettingsComponent,
   ],
   imports: [
     // BrowserModule,

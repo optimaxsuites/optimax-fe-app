@@ -1,0 +1,129 @@
+<ng-container *ngIf="isEnabled">
+
+  <!-- Floating trigger button -->
+  <button
+    class="ai-fab"
+    [class.panel-open]="isOpen"
+    (click)="togglePanel()"
+    aria-label="Open OptimaX Assistant"
+  >
+    <span class="ai-fab__pulse" *ngIf="!isOpen"></span>
+    <svg
+      class="ai-fab__icon"
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      stroke-width="1.8"
+    >
+      <path
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h16a2 2 0 012 2v10a2 2 0 01-2 2h-2"
+      />
+    </svg>
+    <span class="ai-fab__badge" *ngIf="hasUnread && !isOpen">1</span>
+  </button>
+
+  <!-- Chat panel -->
+  <div class="ai-panel" [class.ai-panel--open]="isOpen" role="dialog" aria-label="OptimaX Assistant chat panel">
+
+    <!-- Header -->
+    <div class="ai-panel__header">
+      <div class="ai-panel__header-left">
+        <div class="ai-panel__avatar">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h16a2 2 0 012 2v10a2 2 0 01-2 2h-2"/>
+          </svg>
+        </div>
+        <div>
+          <div class="ai-panel__title">OptimaX Assistant</div>
+          <div class="ai-panel__subtitle">
+            <span class="ai-panel__status-dot"></span>
+            I see you're on <strong>{{ currentPage }}</strong>
+          </div>
+        </div>
+      </div>
+      <button class="ai-panel__close" (click)="closePanel()" aria-label="Close assistant">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Messages list -->
+    <div class="ai-panel__messages">
+      <div
+        *ngFor="let msg of messages"
+        class="ai-panel__msg-row"
+        [class.ai-panel__msg-row--user]="msg.sender === 'user'"
+        [class.ai-panel__msg-row--ai]="msg.sender === 'ai'"
+      >
+        <!-- AI avatar -->
+        <div class="ai-panel__msg-avatar" *ngIf="msg.sender === 'ai'">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h16a2 2 0 012 2v10a2 2 0 01-2 2h-2"/>
+          </svg>
+        </div>
+
+        <div class="ai-panel__bubble-wrap">
+          <!-- Loading dots -->
+          <div class="ai-panel__bubble ai-panel__bubble--ai ai-panel__bubble--loading" *ngIf="msg.loading">
+            <span class="dot"></span>
+            <span class="dot"></span>
+            <span class="dot"></span>
+          </div>
+
+          <!-- AI bubble (markdown rendered) -->
+          <div
+            class="ai-panel__bubble ai-panel__bubble--ai"
+            *ngIf="!msg.loading && msg.sender === 'ai'"
+            [class.ai-panel__bubble--error]="msg.error"
+          >
+            <markdown [data]="msg.text"></markdown>
+            <span class="ai-panel__cursor" *ngIf="msg.streaming">▍</span>
+          </div>
+
+          <!-- User bubble -->
+          <div
+            class="ai-panel__bubble ai-panel__bubble--user"
+            *ngIf="msg.sender === 'user'"
+          >
+            {{ msg.text }}
+          </div>
+
+          <div class="ai-panel__time">{{ msg.time }}</div>
+        </div>
+      </div>
+
+      <!-- Scroll anchor -->
+      <div #messagesEnd></div>
+    </div>
+
+    <!-- Input area -->
+    <div class="ai-panel__input-area">
+      <input
+        #messageInput
+        class="ai-panel__input"
+        type="text"
+        placeholder="Ask anything..."
+        [(ngModel)]="newMessage"
+        (keydown)="handleKeyDown($event)"
+        [disabled]="isTyping"
+        autocomplete="off"
+      />
+      <button
+        class="ai-panel__send"
+        (click)="sendMessage()"
+        [disabled]="!newMessage.trim() || isTyping"
+        aria-label="Send message"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+        </svg>
+      </button>
+    </div>
+
+  </div>
+
+</ng-container>

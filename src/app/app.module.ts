@@ -264,6 +264,8 @@ import { MenuModule } from 'primeng/menu';
 import { VendorSignupComponent } from './ui/auth/view/vendor-signup/vendor-signup.component';
 import { VendorPendingComponent } from './ui/auth/view/vendor-pending/vendor-pending.component';
 import { WorkspaceSetupComponent } from './ui/auth/view/workspace-setup/workspace-setup.component';
+import { AiAssistantComponent } from 'projects/dashboard/src/app/ai-assistant/ai-assistant.component';
+import { MarkdownModule } from 'ngx-markdown';
 
 
 const dbConfig: DBConfig = {
@@ -507,6 +509,7 @@ const dbConfig: DBConfig = {
     VendorSignupComponent,
     VendorPendingComponent,
     WorkspaceSetupComponent,
+    AiAssistantComponent,
     //  EstimatedDeliveryPipe
 
   ],
@@ -581,6 +584,7 @@ const dbConfig: DBConfig = {
       InputSwitchModule,
       BadgeModule,
       MenuModule,
+      MarkdownModule.forRoot(),
       NgxIndexedDBModule.forRoot(dbConfig),
       
       ServiceWorkerModule.register('ngsw-worker.js', {

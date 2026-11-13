@@ -113,7 +113,7 @@ import { CommunicationReuseStrategy } from './communication/communication-reuse.
     DashUserProfileComponent,
   ],
   imports: [
-    MarkdownModule.forRoot(),
+    MarkdownModule.forChild(),
     CommonModule,
     AppRoutingModule,
     TableModule,

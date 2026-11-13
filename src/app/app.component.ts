@@ -35,6 +35,8 @@ export class AppComponent implements OnInit {
   ellipsisInterval: any = null;
   screenWidth: number;
   isLoading = false;
+  isLoggedIn = false;
+  private currentUrl = '';
 
   private _isOffline = new BehaviorSubject<boolean>(!navigator.onLine);
   isOffline$: Observable<boolean> = this._isOffline.asObservable();
@@ -83,6 +85,10 @@ export class AppComponent implements OnInit {
       }
       if (event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError) {
         this.isLoading = false;
+        if (event instanceof NavigationEnd) {
+          this.currentUrl = event.urlAfterRedirects;
+        }
+        this.isLoggedIn = this.resolveLoggedIn();
       }
     });
 
@@ -93,8 +99,21 @@ export class AppComponent implements OnInit {
   });
   }
 
+  private resolveLoggedIn(): boolean {
+    if (this.currentUrl.startsWith('/user/auth/') || this.currentUrl.startsWith('/user/auth')) {
+      return false;
+    }
+    const hasSessionToken = !!(
+      sessionStorage.getItem('token') || sessionStorage.getItem('Token') ||
+      sessionStorage.getItem('accessToken') || sessionStorage.getItem('userid')
+    );
+    return hasSessionToken;
+  }
+
   // Angular lifecycle hook must be lowercase
   ngOnInit(): void {
+    this.currentUrl = this.router.url;
+    this.isLoggedIn = this.resolveLoggedIn();
     this.syncSessionAuthToLocalStorage();
     this.syncProxyToken();
     this.checkEligibility();
