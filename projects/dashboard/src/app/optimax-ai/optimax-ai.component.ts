@@ -7,7 +7,6 @@ import {
   ElementRef,
   AfterViewChecked,
 } from '@angular/core';
-import { marked } from 'marked';
 import { AiChatApiService, AiSession } from '../ui/services/ai-chat-api.service';
 import { CollaborationService, CollabChannel } from '../ui/services/collaboration.service';
 import { Subscription } from 'rxjs';
@@ -17,7 +16,6 @@ export interface UiChatMessage {
   uid: string;
   sender: 'user' | 'ai';
   text: string;
-  renderedHtml?: string;
   time: string;
   isoTime?: string;
   loading?: boolean;
@@ -150,15 +148,6 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     private cdr: ChangeDetectorRef,
   ) {}
 
-  private renderMd(text: string): string {
-    if (!text) return '';
-    try {
-      return marked.parse(text, { async: false }) as string;
-    } catch {
-      return `<pre style="white-space:pre-wrap">${text}</pre>`;
-    }
-  }
-
   onChatScroll() {
     const el = this.chatContainer?.nativeElement;
     if (!el) return;
@@ -222,7 +211,6 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
           uid: this.genUid(),
           sender: m.role === 'user' ? 'user' : 'ai' as const,
           text: m.content,
-          renderedHtml: m.role !== 'user' ? this.renderMd(m.content) : undefined,
           time: this.formatTime(m.createdAt),
           isoTime: m.createdAt,
         }));
@@ -332,23 +320,19 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
           this.shouldScroll = true;
         } else if (event.type === 'done') {
           const idx = this.messages.indexOf(placeholder);
-          const finalHtml = this.renderMd(accumulated);
           if (idx !== -1) {
             this.messages[idx] = {
               ...placeholder,
               text: accumulated,
-              renderedHtml: finalHtml,
               loading: false,
               streaming: false,
             };
             this.messages = [...this.messages];
           } else {
-            // placeholder was somehow evicted — push a fresh message
             this.messages = [...this.messages, {
               uid: placeholder.uid,
               sender: 'ai' as const,
               text: accumulated,
-              renderedHtml: finalHtml,
               time: placeholder.time,
               isoTime: placeholder.isoTime,
               loading: false,
@@ -378,12 +362,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
       complete: () => {
         const idx = this.messages.indexOf(placeholder);
         if (idx !== -1 && placeholder.streaming) {
-          this.messages[idx] = {
-            ...placeholder,
-            renderedHtml: this.renderMd(placeholder.text),
-            loading: false,
-            streaming: false,
-          };
+          this.messages[idx] = { ...placeholder, loading: false, streaming: false };
           this.messages = [...this.messages];
           this.cdr.detectChanges();
         }

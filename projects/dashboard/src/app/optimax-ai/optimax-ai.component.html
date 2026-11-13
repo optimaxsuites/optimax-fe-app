@@ -326,7 +326,7 @@
                   </div>
                   <div class="oai-response-body oai-md">
                     <div *ngIf="msg.streaming" class="oai-stream-plain">{{ msg.text }}<span class="oai-cursor"></span></div>
-                    <div *ngIf="!msg.streaming" [innerHTML]="msg.renderedHtml || msg.text"></div>
+                    <markdown *ngIf="!msg.streaming" [data]="msg.text"></markdown>
                   </div>
                 </div>
 
