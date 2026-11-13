@@ -163,7 +163,9 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   }
 
   formatMsg(msg: UiChatMessage) {
-    msg.html = this.renderMd(msg.text);
+    const idx = this.messages.findIndex(m => m.uid === msg.uid);
+    if (idx === -1) return;
+    this.messages[idx] = { ...msg, html: this.renderMd(msg.text) };
     this.messages = [...this.messages];
     this.cdr.detectChanges();
   }
