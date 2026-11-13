@@ -40,6 +40,7 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
   private streamSub?: Subscription;
   private routerSub?: Subscription;
   private shouldScrollToBottom = false;
+  copiedFabMsg: FloatingChatMessage | null = null;
   private settingsListener = (e: Event) => {
     const detail = (e as CustomEvent).detail;
     this.isEnabled = detail.enabled !== false;
@@ -81,6 +82,18 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
       this.scrollToBottom();
       this.shouldScrollToBottom = false;
     }
+  }
+
+  copyFabMsg(msg: FloatingChatMessage): void {
+    navigator.clipboard.writeText(msg.text).then(() => {
+      this.copiedFabMsg = msg;
+      setTimeout(() => { this.copiedFabMsg = null; }, 2000);
+    }).catch(() => {});
+  }
+
+  emailFabMsg(msg: FloatingChatMessage): void {
+    const body = encodeURIComponent(msg.text);
+    window.open(`mailto:?subject=${encodeURIComponent('OptimaX Assistant Response')}&body=${body}`);
   }
 
   ngOnDestroy(): void {

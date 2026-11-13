@@ -42,6 +42,8 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   showWelcome = true;
   loadingMessages = false;
   deletingId: number | null = null;
+  shareMenuForMsg: UiChatMessage | null = null;
+  copiedMsgRef: UiChatMessage | null = null;
   renamingId: number | null = null;
   renameValue = '';
 
@@ -298,8 +300,49 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     el.style.height = Math.min(el.scrollHeight, 200) + 'px';
   }
 
-  copyText(text: string) {
-    navigator.clipboard.writeText(text).catch(() => {});
+  copyText(text: string, msg?: UiChatMessage) {
+    navigator.clipboard.writeText(text).then(() => {
+      if (msg) {
+        this.copiedMsgRef = msg;
+        setTimeout(() => { this.copiedMsgRef = null; }, 2000);
+      }
+    }).catch(() => {});
+  }
+
+  toggleShareMenu(msg: UiChatMessage, event: MouseEvent) {
+    event.stopPropagation();
+    this.shareMenuForMsg = this.shareMenuForMsg === msg ? null : msg;
+  }
+
+  closeShareMenu() {
+    this.shareMenuForMsg = null;
+  }
+
+  emailMessage(text: string) {
+    const subject = encodeURIComponent(`OptimaXAI Report — ${this.activeSession?.title || 'Chat'}`);
+    const body = encodeURIComponent(text);
+    window.open(`mailto:?subject=${subject}&body=${body}`);
+    this.shareMenuForMsg = null;
+  }
+
+  downloadSingleMessage(msg: UiChatMessage) {
+    const title = this.activeSession?.title || 'chat';
+    const content = `[OptimaXAI · ${msg.time}]\n\n${msg.text}`;
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${title.replace(/[^a-z0-9]/gi, '_')}_response.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.shareMenuForMsg = null;
+  }
+
+  shareToCollab(text: string) {
+    navigator.clipboard.writeText(text).then(() => {
+      alert('Response copied — paste it in the Collaboration chat.');
+    }).catch(() => {});
+    this.shareMenuForMsg = null;
   }
 
   downloadConversation() {
