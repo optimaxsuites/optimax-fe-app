@@ -35,6 +35,7 @@ export class AppComponent implements OnInit {
   ellipsisInterval: any = null;
   screenWidth: number;
   isLoading = false;
+  isLoggedIn = false;
 
   private _isOffline = new BehaviorSubject<boolean>(!navigator.onLine);
   isOffline$: Observable<boolean> = this._isOffline.asObservable();
@@ -83,6 +84,7 @@ export class AppComponent implements OnInit {
       }
       if (event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError) {
         this.isLoading = false;
+        this.isLoggedIn = this.authenticationService.isLoggedIn();
       }
     });
 
@@ -95,6 +97,7 @@ export class AppComponent implements OnInit {
 
   // Angular lifecycle hook must be lowercase
   ngOnInit(): void {
+    this.isLoggedIn = this.authenticationService.isLoggedIn();
     this.syncSessionAuthToLocalStorage();
     this.syncProxyToken();
     this.checkEligibility();

@@ -133,7 +133,7 @@ export class AiChatApiService {
                   if (line.startsWith('event:')) {
                     currentEvent = line.slice(6).trim();
                   } else if (line.startsWith('data:')) {
-                    const data = line.slice(5).trim();
+                    const data = line.slice(5);
                     if (currentEvent === 'token') {
                       zone.run(() => observer.next({ type: 'token', data }));
                     } else if (currentEvent === 'done') {
