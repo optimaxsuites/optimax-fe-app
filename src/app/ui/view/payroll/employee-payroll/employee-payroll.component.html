@@ -3,6 +3,7 @@
 <!--  -->
 
 
+<div class="mx-4 mt-4"><app-payroll-back-link></app-payroll-back-link></div>
 <div class="border-2 rounded-3xl m-4 table-item payroll-shell">
     <div *ngIf="isLoadingPayroll" class="payroll-loading-overlay">
       <div class="payroll-loading-card">
@@ -226,7 +227,7 @@
         [rowsPerPage]="10"
         [rowClickable]="true"
         [tableStyle]="{'min-height': 'fit-content', 'max-height': '1000px'}"
-        [emptyMessage]="'No payrolls generated yet'"
+        [emptyMessage]="emptyRunMessage"
         (rowClick)="viewEmployeePaySLip($event)"
         (actionClick)="handlePayrollAction($event)"
         >
