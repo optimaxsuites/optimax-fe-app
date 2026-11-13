@@ -399,34 +399,122 @@
   padding: 6px 12px 10px; border-top: 1px solid #eef2f5;
 }
 
-/* markdown body */
-.oai-md {
-  font-size: 12.5px; color: #2e4a5a; line-height: 1.7;
+/* markdown body — ::ng-deep required because ngx-markdown renders outside Angular's scope */
+.oai-response-body {
+  padding: 14px 18px 16px;
 
-  p { margin-bottom: 8px; }
-  p:last-child { margin-bottom: 0; }
-  strong { color: #1a2733; font-weight: 600; }
-  ul, ol { padding-left: 20px; margin-bottom: 8px; }
-  li { margin-bottom: 3px; }
-  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 11.5px; }
-  th {
-    text-align: left; padding: 7px 12px; background: #f8fafc;
-    border-bottom: 1.5px solid #e2e8ed; color: #2e6276;
-    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em;
+  ::ng-deep {
+    font-size: 13px;
+    color: #2e4a5a;
+    line-height: 1.78;
+    font-family: 'DM Sans', sans-serif;
+
+    p { margin: 0 0 10px; &:last-child { margin-bottom: 0; } }
+
+    strong { font-weight: 700; color: #1a2733; }
+    em     { font-style: italic; color: #3d5a6e; }
+
+    h1 { font-size: 15px; font-weight: 700; color: #1a2733; margin: 14px 0 7px; }
+    h2 { font-size: 13.5px; font-weight: 700; color: #1a2733; margin: 12px 0 6px; }
+    h3 { font-size: 13px;   font-weight: 600; color: #2e4a5a; margin: 10px 0 5px; }
+    h1:first-child, h2:first-child, h3:first-child { margin-top: 0; }
+
+    ul, ol { padding-left: 22px; margin: 4px 0 10px; }
+    ul     { list-style: disc; }
+    ol     { list-style: decimal; }
+    li     { margin-bottom: 5px; line-height: 1.65; }
+    li > ul, li > ol { margin: 4px 0 4px; }
+
+    // Inline code
+    code {
+      background: #eef4f7;
+      border: 1px solid #dde8ed;
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 11.5px;
+      color: #2e6276;
+    }
+
+    // Code block
+    pre {
+      background: #1a2733;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 10px 0;
+      overflow-x: auto;
+
+      code {
+        background: none;
+        border: none;
+        color: #cce5ef;
+        font-size: 12px;
+        padding: 0;
+      }
+    }
+
+    // Table — block + overflow-x so wide tables scroll instead of overflowing
+    table {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      border-collapse: separate;
+      border-spacing: 0;
+      margin: 12px 0;
+      font-size: 12px;
+      border: 1px solid #e2e8ed;
+      border-radius: 10px;
+    }
+    thead { background: linear-gradient(135deg, #f4f8fa, #eef4f7); }
+    th {
+      text-align: left;
+      padding: 9px 14px;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: #2e6276;
+      border-bottom: 1.5px solid #e2e8ed;
+      white-space: nowrap;
+      &:first-child { border-top-left-radius: 9px; }
+      &:last-child  { border-top-right-radius: 9px; }
+    }
+    td {
+      padding: 8px 14px;
+      border-bottom: 1px solid #f0f4f7;
+      color: #2e4a5a;
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:last-child td:first-child { border-bottom-left-radius: 9px; }
+    tr:last-child td:last-child  { border-bottom-right-radius: 9px; }
+    tbody tr:nth-child(even) td  { background: #fafcfd; }
+    tbody tr:hover td { background: #f0f6f9; }
+
+    // Blockquote
+    blockquote {
+      margin: 10px 0;
+      padding: 10px 14px;
+      border-left: 3px solid #2e6276;
+      background: #f4f8fa;
+      border-radius: 0 8px 8px 0;
+      color: #3d5a6e;
+      font-style: italic;
+      p { margin-bottom: 0; }
+    }
+
+    // Horizontal rule
+    hr { border: none; border-top: 1px solid #e2e8ed; margin: 14px 0; }
+
+    // Links
+    a {
+      color: #2e6276;
+      text-decoration: underline;
+      text-decoration-color: rgba(46,98,118,.35);
+      &:hover { text-decoration-color: #2e6276; }
+    }
   }
-  td { padding: 7px 12px; border-bottom: 1px solid #f4f7f9; }
-  tr:last-child td { border-bottom: none; }
-  tr:hover td { background: #fafcfd; }
-  code {
-    background: #f0f4f7; border-radius: 4px; padding: 1px 5px;
-    font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #2e6276;
-  }
-  blockquote {
-    border-left: 3px solid #2e6276; padding-left: 12px; margin: 8px 0;
-    color: #6b8898; font-style: italic;
-  }
-  h1, h2, h3 { color: #1a2733; font-weight: 700; margin: 10px 0 6px; }
-  h1 { font-size: 14px; }
-  h2 { font-size: 13px; }
-  h3 { font-size: 12px; }
 }
+// Legacy class kept in case it's used elsewhere
+.oai-md { }
