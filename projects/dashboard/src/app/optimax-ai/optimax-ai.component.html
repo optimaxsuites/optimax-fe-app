@@ -325,10 +325,8 @@
                     <span class="oai-response-time" [title]="msg.time">{{ timeAgo(msg.isoTime) || msg.time }}</span>
                   </div>
                   <div class="oai-response-body oai-md">
-                    <div class="oai-stream-plain"
-                         [style.display]="msg.streaming ? 'block' : 'none'">{{ msg.text }}<span class="oai-cursor" [style.display]="msg.streaming ? 'inline-block' : 'none'"></span></div>
-                    <div [style.display]="msg.streaming ? 'none' : 'block'"
-                         [innerHTML]="msg.renderedHtml || ''"></div>
+                    <div *ngIf="msg.streaming" class="oai-stream-plain">{{ msg.text }}<span class="oai-cursor"></span></div>
+                    <div *ngIf="!msg.streaming" [innerHTML]="msg.renderedHtml || msg.text"></div>
                   </div>
                 </div>
 
