@@ -169,7 +169,7 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
       disbursement:  `/admin/hr/payroll-disbursement/${uuid}`,
       correction:    `/admin/hr/payroll-correction/${uuid}`,
       bonus:         `/admin/hr/bonus-disbursement/${uuid}`,
-      settings:      `/admin/hr/settings/${uuid}`,
+      settings:      `/admin/hr/HR-settings/${uuid}?panel=payroll`,
       employees:     `/admin/hr/employee-management/${uuid}`,
       attendance:    `/admin/hr/attendance/${uuid}`,
       analytics:     `/admin/hr/analytics/${uuid}`,
