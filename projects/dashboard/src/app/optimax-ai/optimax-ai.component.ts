@@ -279,13 +279,13 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   // ── UI helpers ────────────────────────────────────────────────────────────
 
   handleEnterWelcome(event: KeyboardEvent) {
-    if (event.shiftKey) return;
+    if (event.key !== 'Enter' || event.shiftKey) return;
     event.preventDefault();
     this.sendWelcomeMessage();
   }
 
   handleEnterChat(event: KeyboardEvent) {
-    if (event.shiftKey) return;
+    if (event.key !== 'Enter' || event.shiftKey) return;
     event.preventDefault();
     this.sendMessage(this.newChatMessage);
   }
