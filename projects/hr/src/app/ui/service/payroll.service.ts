@@ -140,6 +140,12 @@ export class PayrollService {
       .pipe(catchError(this.handleError));
   }
 
+  /** Deletes one payroll run. Only for runs not yet approved (the run screen enforces this). */
+  deletePayrollGenerationResponse(id: number | string): Observable<any> {
+    return this.http.delete(`${this.baseUrl}/x/api/v2/hr/payrollGenerationResponses/${id}`)
+      .pipe(catchError(this.handleError));
+  }
+
   getPayrollGenerationResponses(page = 1, size = 200): Observable<any> {
     return this.http.get(`${this.baseUrl}/x/api/v2/hr/payrollGenerationResponses`, { params: { page, size } })
       .pipe(catchError(this.handleError));

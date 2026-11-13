@@ -183,7 +183,73 @@ private buildActionItems(): void {
     { label: `Pension Schedule (CSV)${scope}`, icon: 'pi pi-file', command: () => this.downloadStatutorySchedule('pension') },
     { label: `NHF Schedule (CSV)${scope}`, icon: 'pi pi-file', command: () => this.downloadStatutorySchedule('nhf') },
     { label: `Loan & Coop Deductions (CSV)${scope}`, icon: 'pi pi-wallet', command: () => this.downloadObligationsCsv() },
+    { separator: true },
+    {
+      label: this.payrollInView?.id ? `Delete this run (${periodLabel(this.payrollInView.month, this.payrollInView.year)})` : 'Delete this run',
+      icon: 'pi pi-trash',
+      disabled: !!this.runDeleteBlockedReason,
+      title: this.runDeleteBlockedReason || 'Delete this payroll run',
+      command: () => this.deleteRunInView()
+    },
   ];
+}
+
+/** Statuses at which a run is final: it may have been paid, so it must never be deleted. */
+private static readonly UNDELETABLE_STATUSES = ['APPROVED', 'COMPLETED', 'PAID', 'DISBURSED', 'CLOSED'];
+
+/**
+ * Why the run in view can't be deleted, or '' when it can: only runs nobody has approved yet,
+ * at any stage, may go.
+ */
+get runDeleteBlockedReason(): string {
+  const run = this.payrollInView;
+  if (!run?.id) return 'No payroll run selected';
+  const status = String(run?.payrollApprovalInstance?.status || run?.status || '').toUpperCase();
+  if (EmployeePayrollComponent.UNDELETABLE_STATUSES.includes(status)) return `This run is ${status.toLowerCase()} and can't be deleted`;
+  const approvedStage = (run?.payrollApprovalInstance?.actions ?? []).some((a: any) => String(a?.actionType || '').toUpperCase() === 'APPROVED');
+  if (approvedStage) return 'An approver has already approved a stage of this run, so it can\'t be deleted';
+  return '';
+}
+
+isDeletingRun = false;
+
+/** Deletes the run in view after confirmation, then reloads and opens the next run. */
+deleteRunInView(): void {
+  const run = this.payrollInView;
+  const blocked = this.runDeleteBlockedReason;
+  if (blocked) {
+    this.messageService.add({ severity: 'warn', summary: 'Can\'t delete this run', detail: blocked, key: this.toastKey });
+    return;
+  }
+  if (this.isDeletingRun) return;
+  const period = periodLabel(run.month, run.year);
+  const rows: any[] = Array.isArray(run.employees) ? run.employees : [];
+  const totalNet = rows.reduce((t, row) => t + (Number(row?.netPayable) || 0), 0);
+  const sameMonth = this.runs.filter(r => r !== run && +r?.month === +run.month && +r?.year === +run.year);
+  const message = rows.length
+    ? `Delete the ${period} payroll run with ${rows.length} employee(s) and ₦${totalNet.toLocaleString('en-NG', { minimumFractionDigits: 2 })} net pay?`
+      + (sameMonth.length ? `\n\n${period} has ${sameMonth.length} other run(s).` : `\n\nThis is the only ${period} run: you'll need to generate it again.`)
+      + `\n\nThis can't be undone.`
+    : `Delete this empty ${period} payroll run (no employees)? This can't be undone.`;
+  if (!window.confirm(message)) return;
+
+  this.isDeletingRun = true;
+  this.payrollService.deletePayrollGenerationResponse(run.id).pipe(
+    finalize(() => { this.isDeletingRun = false; })
+  ).subscribe({
+    next: () => {
+      this.messageService.add({ severity: 'success', summary: 'Run deleted', detail: `The ${period} payroll run was deleted.`, key: this.toastKey });
+      this.payrollInView = {};
+      this.generatePayrolls();
+    },
+    error: (err: any) => {
+      this.messageService.add({
+        severity: 'error', summary: 'Not deleted',
+        detail: err?.error?.message || `The server refused to delete this run (${err?.status ?? 'error'}).`,
+        key: this.toastKey, life: 10000
+      });
+    }
+  });
 }
 
 /** Employee ids of the ticked rows, or null when nothing is ticked (meaning everyone). */
@@ -272,6 +338,7 @@ generatePayrolls(onLoaded?: (records: any[]) => void){
  */
 selectRun(run: any): void {
     this.payrollInView = run ?? {};
+    this.buildActionItems();
     const currentStage = this.payrollInView?.payrollApprovalInstance?.currentStage;
     const assignments = this.getStageAssignments(currentStage);
     this.canSeeApprovalButton = assignments.some((a: any) => this.canCurrentUserApproveAssignment(a));
@@ -312,7 +379,7 @@ get emptyRunMessage(): string {
     const count = Array.isArray(this.payrollInView?.employees) ? this.payrollInView.employees.length : 0;
     if (!count) {
       const other = this.runs.some(r => r !== this.payrollInView && (r?.employees?.length ?? 0) > 0);
-      return `This ${this.selectedMonth ?? ''} ${this.selectedYear ?? ''} run has no employees.${other ? ' Pick another run from the run picker above.' : ''}`.replace(/\s+/g, ' ');
+      return `This ${this.selectedMonth ?? ''} ${this.selectedYear ?? ''} run has no employees.${other ? ' Pick another run from the run picker above, or' : ' You can'} delete it from the Actions menu.`.replace(/\s+/g, ' ');
     }
     return 'No employees match your search or filters';
 }
