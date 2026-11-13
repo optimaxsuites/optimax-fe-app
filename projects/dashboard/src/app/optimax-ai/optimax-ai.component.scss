@@ -377,7 +377,25 @@
 }
 
 /* actions row */
-.oai-msg-actions { display: flex; align-items: center; gap: 2px; }
+.oai-msg-actions { display: flex; align-items: center; gap: 2px; position: relative; }
+
+/* download format picker */
+.oai-dl-wrap { position: relative; }
+.oai-dl-menu {
+  position: absolute; bottom: calc(100% + 4px); left: 0;
+  background: #fff; border: 1px solid #e2e8ed; border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.12); z-index: 200; overflow: hidden;
+  min-width: 100px;
+}
+.oai-dl-opt {
+  display: flex; align-items: center; gap: 7px;
+  width: 100%; padding: 9px 14px; border: none; background: transparent;
+  font-size: 12px; color: #2e4a5a; cursor: pointer; font-family: 'DM Sans', sans-serif;
+  transition: background .12s;
+  &:hover { background: #f4f8fa; color: #2e6276; }
+  svg { flex-shrink: 0; color: #9ab0bc; }
+  &:hover svg { color: #2e6276; }
+}
 .oai-action-btn {
   display: flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 7px;
   border: none; background: transparent; font-size: 10.5px; color: #a0b0bc;
@@ -552,6 +570,20 @@
   &:hover { background: #e2eaed; color: #1a2733; }
 }
 
+/* share modal tabs */
+.oai-share-tabs {
+  display: flex; border-bottom: 1px solid #f0f4f7; padding: 0 20px; flex-shrink: 0;
+}
+.oai-share-tab {
+  display: flex; align-items: center; gap: 6px;
+  padding: 10px 14px; border: none; background: transparent;
+  font-size: 12px; font-weight: 500; color: #8ba0ae; cursor: pointer;
+  font-family: 'DM Sans', sans-serif; border-bottom: 2px solid transparent;
+  margin-bottom: -1px; transition: color .15s, border-color .15s;
+  &:hover { color: #2e4a5a; }
+  &.active { color: #2e6276; border-bottom-color: #2e6276; font-weight: 600; }
+}
+
 .oai-modal-body {
   flex: 1; overflow-y: auto; padding: 16px 20px;
   display: flex; flex-direction: column; gap: 12px;
@@ -589,6 +621,10 @@
 .oai-channel-name {
   flex: 1; font-size: 13px; font-weight: 500; color: #1a2733;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.oai-person-icon {
+  background: #f0f4f7; color: #6b8898;
+  svg { width: 14px; height: 14px; }
 }
 .oai-channel-type { font-size: 10px; color: #a0b0bc; text-transform: capitalize; }
 .oai-check { flex-shrink: 0; color: #2e6276; }

@@ -15,6 +15,7 @@ export interface FloatingChatMessage {
   sender: 'user' | 'ai';
   text: string;
   time: string;
+  isoTime?: string;
   loading?: boolean;
   streaming?: boolean;
   error?: boolean;
@@ -123,8 +124,9 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
 
     this.newMessage = '';
     const now = this.formatTime(new Date());
+    const isoNow = new Date().toISOString();
 
-    this.messages.push({ sender: 'user', text, time: now });
+    this.messages.push({ sender: 'user', text, time: now, isoTime: isoNow });
     this.shouldScrollToBottom = true;
 
     const contextualMessage = `[Page: ${this.currentPage}] ${text}`;
@@ -133,6 +135,7 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
       sender: 'ai',
       text: '',
       time: this.formatTime(new Date()),
+      isoTime: new Date().toISOString(),
       loading: true,
       streaming: false,
     };
@@ -203,11 +206,12 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
           return;
         }
         this.messages = msgs.map((m) => ({
-          sender: m.role === 'user' ? 'user' : 'ai',
+          sender: m.role === 'user' ? 'user' : 'ai' as const,
           text: m.content,
           time: m.createdAt
             ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             : '',
+          isoTime: m.createdAt,
         }));
         this.shouldScrollToBottom = true;
       },
@@ -220,11 +224,28 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
     });
   }
 
+  timeAgo(isoString?: string): string {
+    if (!isoString) return '';
+    try {
+      const diff = Date.now() - new Date(isoString).getTime();
+      if (diff < 0) return 'just now';
+      const mins = Math.floor(diff / 60000);
+      if (mins < 1) return 'just now';
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      const days = Math.floor(hrs / 24);
+      if (days < 7) return `${days}d ago`;
+      return new Date(isoString).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    } catch { return ''; }
+  }
+
   private pushWelcome(): void {
     this.messages.push({
       sender: 'ai',
       text: "Hi! I'm your OptimaX Assistant. I can help you with HR data, leave requests, and more. What do you need?",
       time: this.formatTime(new Date()),
+      isoTime: new Date().toISOString(),
     });
   }
 

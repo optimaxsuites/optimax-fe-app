@@ -12,9 +12,11 @@ import { Subscription } from 'rxjs';
 
 export interface UiChatMessage {
   id?: number;
+  uid: string;
   sender: 'user' | 'ai';
   text: string;
   time: string;
+  isoTime?: string;
   loading?: boolean;
   streaming?: boolean;
   error?: boolean;
@@ -52,10 +54,15 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   shareModalMsg: UiChatMessage | null = null;
   shareTargetChannelId: number | null = null;
   shareChannels: CollabChannel[] = [];
+  dmPeople: { userId: number; name: string; channelId: number }[] = [];
+  shareTab: 'channels' | 'people' = 'channels';
   shareSearch = '';
   shareLoadingChannels = false;
   shareSending = false;
   shareError = '';
+
+  // Download menu
+  downloadMenuForMsg: UiChatMessage | null = null;
 
   // Email dialog
   emailDialogOpen = false;
@@ -137,7 +144,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         setTimeout(() => this.chatInputRef?.nativeElement?.focus(), 100);
       },
       error: () => {
-        this.messages = [{ sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), error: true }];
+        this.messages = [{ uid: this.genUid(), sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), isoTime: new Date().toISOString(), error: true }];
         this.showWelcome = false;
         this.aiTyping = false;
       },
@@ -154,9 +161,11 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
       next: (msgs) => {
         this.messages = msgs.map((m) => ({
           id: m.id,
-          sender: m.role === 'user' ? 'user' : 'ai',
+          uid: this.genUid(),
+          sender: m.role === 'user' ? 'user' : 'ai' as const,
           text: m.content,
           time: this.formatTime(m.createdAt),
+          isoTime: m.createdAt,
         }));
         this.loadingMessages = false;
         this.shouldScroll = true;
@@ -210,7 +219,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         setTimeout(() => this.sendMessage(prompt), 60);
       },
       error: () => {
-        this.messages = [{ sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), error: true }];
+        this.messages = [{ uid: this.genUid(), sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), isoTime: new Date().toISOString(), error: true }];
         this.showWelcome = false;
         this.aiTyping = false;
       },
@@ -223,8 +232,9 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     if (!text?.trim() || !this.activeSessionId || this.aiTyping) return;
     const sessionId = this.activeSessionId;
     const timeStr = this.nowTime();
+    const isoNow = new Date().toISOString();
 
-    this.messages.push({ sender: 'user', text: text.trim(), time: timeStr });
+    this.messages.push({ uid: this.genUid(), sender: 'user', text: text.trim(), time: timeStr, isoTime: isoNow });
     this.newChatMessage = '';
     this.aiTyping = true;
     this.shouldScroll = true;
@@ -234,7 +244,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
       this.chatInputRef.nativeElement.style.height = 'auto';
     }
 
-    const placeholder: UiChatMessage = { sender: 'ai', text: '', time: timeStr, loading: true };
+    const placeholder: UiChatMessage = { uid: this.genUid(), sender: 'ai', text: '', time: timeStr, isoTime: isoNow, loading: true };
     this.messages.push(placeholder);
     this.activeStreamMsg = placeholder;
 
@@ -290,7 +300,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.sendMessage(text);
       },
       error: () => {
-        this.messages = [{ sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), error: true }];
+        this.messages = [{ uid: this.genUid(), sender: 'ai', text: 'Could not connect to OptimaXAI. Please check your login session.', time: this.nowTime(), isoTime: new Date().toISOString(), error: true }];
         this.showWelcome = false;
         this.aiTyping = false;
       },
@@ -326,16 +336,59 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     }).catch(() => {});
   }
 
-  downloadSingleMessage(msg: UiChatMessage) {
-    const title = this.activeSession?.title || 'chat';
-    const content = `[OptimaXAI · ${msg.time}]\n\n${msg.text}`;
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${title.replace(/[^a-z0-9]/gi, '_')}_response.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async downloadAs(msg: UiChatMessage, format: 'pdf' | 'png') {
+    this.downloadMenuForMsg = null;
+    const title = this.activeSession?.title || 'OptimaXAI';
+    const filename = title.replace(/[^a-z0-9]/gi, '_') + '_response';
+
+    if (format === 'pdf') {
+      const { jsPDF } = await import('jspdf');
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      const pageW = doc.internal.pageSize.getWidth();
+      const margin = 40;
+
+      doc.setFontSize(16);
+      doc.setTextColor(26, 39, 51);
+      doc.text('OptimaXAI', margin, 50);
+
+      doc.setFontSize(10);
+      doc.setTextColor(160, 176, 188);
+      doc.text(title, margin, 66);
+      doc.text(msg.time, pageW - margin - 60, 66);
+
+      doc.setDrawColor(226, 232, 237);
+      doc.line(margin, 74, pageW - margin, 74);
+
+      doc.setFontSize(11);
+      doc.setTextColor(46, 74, 90);
+      const plain = this.stripMarkdown(msg.text);
+      const lines = doc.splitTextToSize(plain, pageW - margin * 2);
+      doc.text(lines, margin, 90);
+
+      doc.save(`${filename}.pdf`);
+    } else {
+      const el = document.querySelector(`[data-msguid="${msg.uid}"]`) as HTMLElement;
+      if (!el) return;
+      const h2c = (await import('html2canvas')).default;
+      const canvas = await h2c(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${filename}.png`;
+      a.click();
+    }
+  }
+
+  private stripMarkdown(text: string): string {
+    return text
+      .replace(/#{1,6}\s+/g, '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/\*(.+?)\*/g, '$1')
+      .replace(/`{1,3}[\s\S]*?`{1,3}/g, (m) => m.replace(/`/g, ''))
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/^[>-]\s+/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
   }
 
   // ── Share modal ───────────────────────────────────────────────────────────
@@ -346,19 +399,56 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     return this.shareChannels.filter(ch => ch.name.toLowerCase().includes(q));
   }
 
+  get filteredDmPeople(): { userId: number; name: string; channelId: number }[] {
+    const q = this.shareSearch.trim().toLowerCase();
+    if (!q) return this.dmPeople;
+    return this.dmPeople.filter(p => p.name.toLowerCase().includes(q));
+  }
+
   openShareModal(msg: UiChatMessage) {
     this.shareModalMsg = msg;
     this.shareTargetChannelId = null;
+    this.shareTab = 'channels';
     this.shareSearch = '';
     this.shareError = '';
     this.shareModalOpen = true;
-    if (!this.shareChannels.length) this.loadShareChannels();
+    if (!this.shareChannels.length && !this.dmPeople.length) this.loadShareChannels();
   }
 
   private loadShareChannels() {
     this.shareLoadingChannels = true;
+    const myId = parseInt(sessionStorage.getItem('userid') || '0', 10);
     this.collabService.getHomeChannels().subscribe({
-      next: (res) => { this.shareChannels = res.channels || []; this.shareLoadingChannels = false; },
+      next: (res) => {
+        const all = res.channels || [];
+        const dmPat = /^dm-(\d+)-(\d+)$/;
+        this.shareChannels = all.filter(ch => !dmPat.test(ch.name));
+        const dmChs = all.filter(ch => dmPat.test(ch.name));
+
+        const idMap = new Map<number, number>();
+        for (const ch of dmChs) {
+          const m = ch.name.match(dmPat)!;
+          const a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+          idMap.set(a === myId ? b : a, ch.id);
+        }
+
+        if (idMap.size > 0) {
+          this.collabService.getUsersInfo(Array.from(idMap.keys())).subscribe({
+            next: (users) => {
+              this.dmPeople = Array.from(idMap.entries()).map(([uid, chId]) => {
+                const u = users.find(x => x.userId === uid);
+                return { userId: uid, name: u?.fullname || u?.username || `User ${uid}`, channelId: chId };
+              });
+            },
+            error: () => {
+              this.dmPeople = Array.from(idMap.entries()).map(([uid, chId]) => ({
+                userId: uid, name: `User ${uid}`, channelId: chId,
+              }));
+            },
+          });
+        }
+        this.shareLoadingChannels = false;
+      },
       error: () => { this.shareLoadingChannels = false; },
     });
   }
@@ -456,8 +546,28 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   }
 
-  trackById(_: number, item: UiChatMessage) { return item.id ?? item.time + item.text; }
+  trackById(_: number, item: UiChatMessage) { return item.uid; }
   trackBySessionId(_: number, item: AiSession) { return item.id; }
+
+  timeAgo(isoString?: string): string {
+    if (!isoString) return '';
+    try {
+      const diff = Date.now() - new Date(isoString).getTime();
+      if (diff < 0) return 'just now';
+      const mins = Math.floor(diff / 60000);
+      if (mins < 1) return 'just now';
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      const days = Math.floor(hrs / 24);
+      if (days < 7) return `${days}d ago`;
+      return new Date(isoString).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    } catch { return ''; }
+  }
+
+  private genUid(): string {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
 
   private scrollToBottom() {
     try {

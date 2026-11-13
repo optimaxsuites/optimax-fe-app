@@ -214,7 +214,7 @@
       </div>
 
       <!-- Messages area -->
-      <div class="oai-messages" #chatContainer>
+      <div class="oai-messages" #chatContainer (click)="downloadMenuForMsg = null">
 
         <!-- Loading skeleton -->
         <div *ngIf="loadingMessages" class="oai-loading-msgs">
@@ -240,7 +240,7 @@
           <!-- USER -->
           <div *ngIf="msg.sender === 'user'" class="oai-msg-row user">
             <div class="oai-user-bubble">{{ msg.text }}</div>
-            <span class="oai-msg-time">{{ msg.time }}</span>
+            <span class="oai-msg-time" [title]="msg.time">{{ timeAgo(msg.isoTime) || msg.time }}</span>
           </div>
 
           <!-- AI -->
@@ -268,14 +268,14 @@
                 </div>
 
                 <!-- Response card -->
-                <div *ngIf="!msg.loading && !msg.error" class="oai-response-card">
+                <div *ngIf="!msg.loading && !msg.error" class="oai-response-card" [attr.data-msguid]="msg.uid">
                   <div class="oai-response-header">
                     <span class="oai-response-bar"></span>
                     <span class="oai-response-label">OptimaXAI</span>
                     <span *ngIf="msg.streaming" class="oai-streaming-badge">
                       <span class="oai-streaming-dot"></span>Generating
                     </span>
-                    <span class="oai-response-time">{{ msg.time }}</span>
+                    <span class="oai-response-time" [title]="msg.time">{{ timeAgo(msg.isoTime) || msg.time }}</span>
                   </div>
                   <div class="oai-response-body oai-md">
                     <markdown [data]="msg.text"></markdown>
@@ -284,16 +284,29 @@
                 </div>
 
                 <!-- Actions -->
-                <div *ngIf="!msg.loading && !msg.error && !msg.streaming" class="oai-msg-actions">
+                <div *ngIf="!msg.loading && !msg.error && !msg.streaming" class="oai-msg-actions" (click)="$event.stopPropagation()">
                   <button class="oai-action-btn" [class.copied]="copiedMsgRef === msg" (click)="copyText(msg.text, msg)">
                     <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
                     {{ copiedMsgRef === msg ? 'Copied!' : 'Copy' }}
                   </button>
                   <span class="oai-action-sep"></span>
-                  <button class="oai-action-btn" (click)="downloadSingleMessage(msg)">
-                    <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                    Download
-                  </button>
+                  <!-- Download with format picker -->
+                  <div class="oai-dl-wrap">
+                    <button class="oai-action-btn" (click)="downloadMenuForMsg = downloadMenuForMsg === msg ? null : msg">
+                      <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                      Download
+                    </button>
+                    <div *ngIf="downloadMenuForMsg === msg" class="oai-dl-menu">
+                      <button class="oai-dl-opt" (click)="downloadAs(msg, 'pdf')">
+                        <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        PDF
+                      </button>
+                      <button class="oai-dl-opt" (click)="downloadAs(msg, 'png')">
+                        <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        PNG
+                      </button>
+                    </div>
+                  </div>
                   <span class="oai-action-sep"></span>
                   <button class="oai-action-btn" (click)="openShareModal(msg)">
                     <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a1.994 1.994 0 01-1.414-.586m0 0L11 14h4a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2v4l.586-.586z"/></svg>
@@ -361,13 +374,28 @@
         <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
       </button>
     </div>
+
+    <!-- Tabs -->
+    <div class="oai-share-tabs">
+      <button class="oai-share-tab" [class.active]="shareTab === 'channels'" (click)="shareTab = 'channels'; shareSearch = ''; shareTargetChannelId = null">
+        <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"/></svg>
+        Channels
+      </button>
+      <button class="oai-share-tab" [class.active]="shareTab === 'people'" (click)="shareTab = 'people'; shareSearch = ''; shareTargetChannelId = null">
+        <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+        People
+      </button>
+    </div>
+
     <div class="oai-modal-body">
       <div class="oai-modal-search-wrap">
         <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-        <input class="oai-modal-search" placeholder="Search channels…" [(ngModel)]="shareSearch" autocomplete="off" />
+        <input class="oai-modal-search" [placeholder]="shareTab === 'channels' ? 'Search channels…' : 'Search people…'" [(ngModel)]="shareSearch" autocomplete="off" />
       </div>
-      <div class="oai-modal-loading" *ngIf="shareLoadingChannels">Loading channels…</div>
-      <div class="oai-share-channel-list" *ngIf="!shareLoadingChannels">
+      <div class="oai-modal-loading" *ngIf="shareLoadingChannels">Loading…</div>
+
+      <!-- Channels list -->
+      <div class="oai-share-channel-list" *ngIf="shareTab === 'channels' && !shareLoadingChannels">
         <button
           *ngFor="let ch of filteredShareChannels"
           class="oai-share-channel-item"
@@ -379,8 +407,26 @@
           <span class="oai-channel-type">{{ ch.channelType | lowercase }}</span>
           <svg class="oai-check" *ngIf="shareTargetChannelId === ch.id" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
         </button>
-        <div *ngIf="filteredShareChannels.length === 0 && !shareLoadingChannels" class="oai-share-empty">No channels found</div>
+        <div *ngIf="filteredShareChannels.length === 0" class="oai-share-empty">No channels found</div>
       </div>
+
+      <!-- People (DM) list -->
+      <div class="oai-share-channel-list" *ngIf="shareTab === 'people' && !shareLoadingChannels">
+        <button
+          *ngFor="let person of filteredDmPeople"
+          class="oai-share-channel-item"
+          [class.selected]="shareTargetChannelId === person.channelId"
+          (click)="shareTargetChannelId = person.channelId"
+        >
+          <span class="oai-channel-icon oai-person-icon">
+            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          </span>
+          <span class="oai-channel-name">{{ person.name }}</span>
+          <svg class="oai-check" *ngIf="shareTargetChannelId === person.channelId" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <div *ngIf="filteredDmPeople.length === 0" class="oai-share-empty">No people found</div>
+      </div>
+
       <div class="oai-share-preview" *ngIf="shareModalMsg">
         <span class="oai-share-preview-label">Message preview</span>
         <div class="oai-share-preview-text">{{ (shareModalMsg.text | slice:0:140) }}{{ shareModalMsg.text.length > 140 ? '…' : '' }}</div>
@@ -391,7 +437,7 @@
       <div class="oai-modal-actions">
         <button class="oai-modal-btn cancel" (click)="shareModalOpen = false">Cancel</button>
         <button class="oai-modal-btn primary" [disabled]="!shareTargetChannelId || shareSending" (click)="executeShare()">
-          {{ shareSending ? 'Sending…' : 'Send to channel' }}
+          {{ shareSending ? 'Sending…' : (shareTab === 'channels' ? 'Send to channel' : 'Send to person') }}
         </button>
       </div>
     </div>
