@@ -320,6 +320,35 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     return this.sessions.find((s) => s.id === this.activeSessionId);
   }
 
+  get groupedSessions(): { label: string; sessions: AiSession[] }[] {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const yesterday = today - 86_400_000;
+    const last7 = today - 7 * 86_400_000;
+    const last30 = today - 30 * 86_400_000;
+
+    const buckets: { label: string; sessions: AiSession[] }[] = [
+      { label: 'Today', sessions: [] },
+      { label: 'Yesterday', sessions: [] },
+      { label: 'Last 7 days', sessions: [] },
+      { label: 'Last 30 days', sessions: [] },
+      { label: 'Earlier', sessions: [] },
+    ];
+
+    for (const s of this.sessions) {
+      const raw = s.updatedAt || s.createdAt;
+      const d = raw ? new Date(raw) : new Date(0);
+      const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      if (day === today) buckets[0].sessions.push(s);
+      else if (day === yesterday) buckets[1].sessions.push(s);
+      else if (day >= last7) buckets[2].sessions.push(s);
+      else if (day >= last30) buckets[3].sessions.push(s);
+      else buckets[4].sessions.push(s);
+    }
+
+    return buckets.filter(g => g.sessions.length > 0);
+  }
+
   formatSessionDate(iso: string): string {
     if (!iso) return '';
     const d = new Date(iso);

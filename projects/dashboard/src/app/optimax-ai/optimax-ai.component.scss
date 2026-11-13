@@ -93,6 +93,17 @@
   svg { opacity: .5; }
 }
 
+.oai-date-group-label {
+  padding: 10px 8px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #8ba0ae;
+  user-select: none;
+  &:first-child { padding-top: 4px; }
+}
+
 .oai-session-item {
   display: flex; align-items: center; gap: 8px;
   width: 100%; padding: 9px 8px; border-radius: 9px; margin-bottom: 1px;

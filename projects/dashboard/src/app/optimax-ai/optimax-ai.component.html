@@ -40,52 +40,55 @@
         </div>
       </ng-container>
 
-      <ng-container *ngFor="let s of sessions; trackBy: trackBySessionId">
-        <!-- Rename input mode -->
-        <div *ngIf="renamingId === s.id" class="oai-rename-wrap">
-          <input
-            class="oai-rename-input"
-            [(ngModel)]="renameValue"
-            (keydown.enter)="commitRename(s.id)"
-            (keydown.escape)="renamingId = null"
-            (blur)="commitRename(s.id)"
-            [autofocus]="true"
-          />
-        </div>
+      <ng-container *ngFor="let group of groupedSessions">
+        <div class="oai-date-group-label">{{ group.label }}</div>
 
-        <!-- Normal session item -->
-        <button
-          *ngIf="renamingId !== s.id"
-          class="oai-session-item"
-          [class.active]="s.id === activeSessionId"
-          (click)="selectSession(s.id)"
-        >
-          <div class="oai-session-body">
-            <p class="oai-session-title">{{ s.title }}</p>
-            <p class="oai-session-meta">{{ formatSessionDate(s.updatedAt) }}</p>
+        <ng-container *ngFor="let s of group.sessions; trackBy: trackBySessionId">
+          <!-- Rename input mode -->
+          <div *ngIf="renamingId === s.id" class="oai-rename-wrap">
+            <input
+              class="oai-rename-input"
+              [(ngModel)]="renameValue"
+              (keydown.enter)="commitRename(s.id)"
+              (keydown.escape)="renamingId = null"
+              (blur)="commitRename(s.id)"
+              [autofocus]="true"
+            />
           </div>
-          <div class="oai-session-actions">
-            <span
-              class="oai-session-btn"
-              title="Rename"
-              (click)="startRename(s.id, s.title, $event)"
-            >
-              <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
-              </svg>
-            </span>
-            <span
-              class="oai-session-btn delete"
-              title="Delete"
-              (click)="deleteSession(s.id, $event)"
-              [class.busy]="deletingId === s.id"
-            >
-              <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-              </svg>
-            </span>
-          </div>
-        </button>
+
+          <!-- Normal session item -->
+          <button
+            *ngIf="renamingId !== s.id"
+            class="oai-session-item"
+            [class.active]="s.id === activeSessionId"
+            (click)="selectSession(s.id)"
+          >
+            <div class="oai-session-body">
+              <p class="oai-session-title">{{ s.title }}</p>
+            </div>
+            <div class="oai-session-actions">
+              <span
+                class="oai-session-btn"
+                title="Rename"
+                (click)="startRename(s.id, s.title, $event)"
+              >
+                <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                </svg>
+              </span>
+              <span
+                class="oai-session-btn delete"
+                title="Delete"
+                (click)="deleteSession(s.id, $event)"
+                [class.busy]="deletingId === s.id"
+              >
+                <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                </svg>
+              </span>
+            </div>
+          </button>
+        </ng-container>
       </ng-container>
     </div>
 
