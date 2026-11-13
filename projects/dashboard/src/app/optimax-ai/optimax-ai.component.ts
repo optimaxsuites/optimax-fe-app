@@ -7,6 +7,7 @@ import {
   AfterViewChecked,
 } from '@angular/core';
 import { AiChatApiService, AiSession } from '../ui/services/ai-chat-api.service';
+import { CollaborationService, CollabChannel } from '../ui/services/collaboration.service';
 import { Subscription } from 'rxjs';
 
 export interface UiChatMessage {
@@ -42,10 +43,26 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   showWelcome = true;
   loadingMessages = false;
   deletingId: number | null = null;
-  shareMenuForMsg: UiChatMessage | null = null;
   copiedMsgRef: UiChatMessage | null = null;
   renamingId: number | null = null;
   renameValue = '';
+
+  // Share modal
+  shareModalOpen = false;
+  shareModalMsg: UiChatMessage | null = null;
+  shareTargetChannelId: number | null = null;
+  shareChannels: CollabChannel[] = [];
+  shareSearch = '';
+  shareLoadingChannels = false;
+  shareSending = false;
+  shareError = '';
+
+  // Email dialog
+  emailDialogOpen = false;
+  emailFrom = '';
+  emailTo = '';
+  emailSubject = '';
+  emailBody = '';
 
   private streamSub?: Subscription;
   private shouldScroll = false;
@@ -84,7 +101,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     },
   ];
 
-  constructor(private chatApi: AiChatApiService) {}
+  constructor(private chatApi: AiChatApiService, private collabService: CollaborationService) {}
 
   ngOnInit() {
     this.loadSessions();
@@ -309,22 +326,6 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     }).catch(() => {});
   }
 
-  toggleShareMenu(msg: UiChatMessage, event: MouseEvent) {
-    event.stopPropagation();
-    this.shareMenuForMsg = this.shareMenuForMsg === msg ? null : msg;
-  }
-
-  closeShareMenu() {
-    this.shareMenuForMsg = null;
-  }
-
-  emailMessage(text: string) {
-    const subject = encodeURIComponent(`OptimaXAI Report — ${this.activeSession?.title || 'Chat'}`);
-    const body = encodeURIComponent(text);
-    window.open(`mailto:?subject=${subject}&body=${body}`);
-    this.shareMenuForMsg = null;
-  }
-
   downloadSingleMessage(msg: UiChatMessage) {
     const title = this.activeSession?.title || 'chat';
     const content = `[OptimaXAI · ${msg.time}]\n\n${msg.text}`;
@@ -335,14 +336,67 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     a.download = `${title.replace(/[^a-z0-9]/gi, '_')}_response.txt`;
     a.click();
     URL.revokeObjectURL(url);
-    this.shareMenuForMsg = null;
   }
 
-  shareToCollab(text: string) {
-    navigator.clipboard.writeText(text).then(() => {
-      alert('Response copied — paste it in the Collaboration chat.');
-    }).catch(() => {});
-    this.shareMenuForMsg = null;
+  // ── Share modal ───────────────────────────────────────────────────────────
+
+  get filteredShareChannels(): CollabChannel[] {
+    const q = this.shareSearch.trim().toLowerCase();
+    if (!q) return this.shareChannels;
+    return this.shareChannels.filter(ch => ch.name.toLowerCase().includes(q));
+  }
+
+  openShareModal(msg: UiChatMessage) {
+    this.shareModalMsg = msg;
+    this.shareTargetChannelId = null;
+    this.shareSearch = '';
+    this.shareError = '';
+    this.shareModalOpen = true;
+    if (!this.shareChannels.length) this.loadShareChannels();
+  }
+
+  private loadShareChannels() {
+    this.shareLoadingChannels = true;
+    this.collabService.getHomeChannels().subscribe({
+      next: (res) => { this.shareChannels = res.channels || []; this.shareLoadingChannels = false; },
+      error: () => { this.shareLoadingChannels = false; },
+    });
+  }
+
+  executeShare() {
+    if (!this.shareTargetChannelId || !this.shareModalMsg || this.shareSending) return;
+    this.shareSending = true;
+    this.shareError = '';
+    const userId = parseInt(sessionStorage.getItem('userid') || '0', 10);
+    const sessionTitle = this.activeSession?.title || 'OptimaXAI';
+    const content = `**[${sessionTitle}]** ${this.shareModalMsg.text}`;
+    this.collabService.sendMessage({
+      channelId: this.shareTargetChannelId,
+      senderUserId: userId,
+      content,
+      messageType: 'TEXT',
+    }).subscribe({
+      next: () => { this.shareSending = false; this.shareModalOpen = false; },
+      error: () => { this.shareSending = false; this.shareError = 'Failed to send. Please try again.'; },
+    });
+  }
+
+  // ── Email dialog ──────────────────────────────────────────────────────────
+
+  openEmailDialog(msg: UiChatMessage) {
+    this.emailFrom = sessionStorage.getItem('email') || sessionStorage.getItem('username') || '';
+    this.emailTo = '';
+    this.emailSubject = `OptimaXAI Report — ${this.activeSession?.title || 'Chat'}`;
+    this.emailBody = msg.text;
+    this.emailDialogOpen = true;
+  }
+
+  sendEmail() {
+    const to = encodeURIComponent(this.emailTo);
+    const subject = encodeURIComponent(this.emailSubject);
+    const body = encodeURIComponent(this.emailBody);
+    window.open(`mailto:${to}?subject=${subject}&body=${body}`);
+    this.emailDialogOpen = false;
   }
 
   downloadConversation() {
