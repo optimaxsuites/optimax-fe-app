@@ -9,7 +9,7 @@ import {
 import { Router, NavigationEnd } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
-import { AiChatApiService } from '../ui/services/ai-chat-api.service';
+import { AiChatApiService, AiMessage } from '../ui/services/ai-chat-api.service';
 
 export interface FloatingChatMessage {
   sender: 'user' | 'ai';
@@ -53,11 +53,8 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
   ) {}
 
   ngOnInit(): void {
-    // Use localStorage so the preference persists across tabs and sessions
     const flag = localStorage.getItem('aiAssistantEnabled');
-    if (flag === 'false') {
-      this.isEnabled = false;
-    }
+    if (flag === 'false') this.isEnabled = false;
 
     window.addEventListener('aiAssistantSettingChanged', this.settingsListener);
 
@@ -69,12 +66,14 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
 
     this.currentPage = this.labelFromUrl(this.router.url);
 
-    const now = this.formatTime(new Date());
-    this.messages.push({
-      sender: 'ai',
-      text: "Hi! I'm your OptimaX Assistant. I can help you with HR data, leave requests, and more. What do you need?",
-      time: now,
-    });
+    // Restore previous session so history survives page reloads
+    const storedId = localStorage.getItem('fab_session_id');
+    if (storedId) {
+      this.activeSessionId = parseInt(storedId, 10);
+      this.restoreHistory();
+    } else {
+      this.pushWelcome();
+    }
   }
 
   ngAfterViewChecked(): void {
@@ -134,6 +133,7 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
       this.chatApi.createSession(`Assistant: ${this.currentPage}`).subscribe({
         next: (session) => {
           this.activeSessionId = session.id;
+          localStorage.setItem('fab_session_id', String(session.id));
           this.doStream(session.id, contextualMessage, aiMsg);
         },
         error: () => {
@@ -179,6 +179,39 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
         this.isTyping = false;
         this.shouldScrollToBottom = true;
       },
+    });
+  }
+
+  private restoreHistory(): void {
+    this.chatApi.getMessages(this.activeSessionId!).subscribe({
+      next: (msgs: AiMessage[]) => {
+        if (!msgs.length) {
+          this.pushWelcome();
+          return;
+        }
+        this.messages = msgs.map((m) => ({
+          sender: m.role === 'user' ? 'user' : 'ai',
+          text: m.content,
+          time: m.createdAt
+            ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : '',
+        }));
+        this.shouldScrollToBottom = true;
+      },
+      error: () => {
+        // Session no longer valid — start fresh
+        this.activeSessionId = null;
+        localStorage.removeItem('fab_session_id');
+        this.pushWelcome();
+      },
+    });
+  }
+
+  private pushWelcome(): void {
+    this.messages.push({
+      sender: 'ai',
+      text: "Hi! I'm your OptimaX Assistant. I can help you with HR data, leave requests, and more. What do you need?",
+      time: this.formatTime(new Date()),
     });
   }
 
