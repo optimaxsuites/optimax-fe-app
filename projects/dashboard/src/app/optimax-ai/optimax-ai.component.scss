@@ -578,6 +578,16 @@
 // Legacy class kept in case it's used elsewhere
 .oai-md { }
 
+/* format re-render link */
+.oai-format-link {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin-top: 8px; padding: 3px 8px; border-radius: 6px;
+  border: 1px solid rgba(46,98,118,.2); background: transparent;
+  font-size: 10px; font-weight: 600; color: #7a9fb0; cursor: pointer;
+  font-family: 'DM Sans', sans-serif; transition: all .15s;
+  &:hover { background: #eaf2f6; color: #2e6276; border-color: rgba(46,98,118,.4); }
+}
+
 /* ─── sidebar footer ─────────────────────────────────────────────────────── */
 .oai-sidebar-footer {
   border-top: 1px solid #e2e8ed; padding: 12px 14px;
