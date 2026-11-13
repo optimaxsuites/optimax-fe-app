@@ -240,8 +240,10 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
           this.loadSessions();
         }
       },
-      error: () => {
-        placeholder.text = 'Something went wrong. Please try again.';
+      error: (err: unknown) => {
+        const detail = err instanceof Error ? err.message : String(err);
+        console.error('[OptimaXAI stream error]', detail);
+        placeholder.text = `Something went wrong: ${detail}`;
         placeholder.loading = false;
         placeholder.streaming = false;
         placeholder.error = true;

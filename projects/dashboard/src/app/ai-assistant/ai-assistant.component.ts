@@ -169,7 +169,8 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
           this.shouldScrollToBottom = true;
         }
       },
-      error: () => {
+      error: (err: unknown) => {
+        console.error('[AI-FAB stream error]', err instanceof Error ? err.message : err);
         this.fallbackResponse(aiMsg);
       },
       complete: () => {
