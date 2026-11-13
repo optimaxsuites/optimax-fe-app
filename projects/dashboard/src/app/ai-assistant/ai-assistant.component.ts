@@ -200,7 +200,9 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
 
   private labelFromUrl(url: string): string {
     if (!url || url === '/') return 'Dashboard';
-    const segment = url.split('?')[0].split('#')[0].split('/').filter(Boolean).pop() || 'Dashboard';
+    const uuidRe = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+    const segments = url.split('?')[0].split('#')[0].split('/').filter(Boolean);
+    const segment = [...segments].reverse().find(s => !uuidRe.test(s)) || 'Dashboard';
     return segment
       .split('-')
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
