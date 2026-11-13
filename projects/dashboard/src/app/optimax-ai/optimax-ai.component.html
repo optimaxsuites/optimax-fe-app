@@ -325,18 +325,13 @@
                     <span class="oai-response-time" [title]="msg.time">{{ timeAgo(msg.isoTime) || msg.time }}</span>
                   </div>
                   <div class="oai-response-body oai-md">
-                    <!-- streaming: show raw text with cursor -->
                     <div *ngIf="msg.streaming" class="oai-stream-plain">{{ msg.text }}<span class="oai-cursor"></span></div>
-                    <!-- done + html ready: div is CREATED with innerHTML set at birth -->
                     <div *ngIf="!msg.streaming && msg.html" [innerHTML]="msg.html"></div>
-                    <!-- done but html not yet set: show plain text + Format trigger -->
-                    <ng-container *ngIf="!msg.streaming && !msg.html">
-                      <div class="oai-stream-plain">{{ msg.text }}</div>
-                      <button class="oai-format-link" (click)="formatMsg(msg)" title="Render as formatted HTML">
-                        <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h8m-8 6h16"/></svg>
-                        Format
-                      </button>
-                    </ng-container>
+                    <div *ngIf="!msg.streaming && !msg.html" class="oai-stream-plain">{{ msg.text }}</div>
+                    <button *ngIf="!msg.streaming && !msg.loading && !msg.error" class="oai-format-link" (click)="formatMsg(msg)" title="Re-render as formatted HTML">
+                      <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h8m-8 6h16"/></svg>
+                      Format
+                    </button>
                   </div>
                 </div>
 
