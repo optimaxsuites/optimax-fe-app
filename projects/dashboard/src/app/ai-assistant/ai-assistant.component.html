@@ -90,7 +90,9 @@
               {{ copiedFabMsg === msg ? '✓' : 'Copy' }}
             </button>
             <span class="ai-panel__act-sep"></span>
-            <button class="ai-panel__act-btn" (click)="emailFabMsg(msg)">Email</button>
+            <button class="ai-panel__act-btn" [class.copied]="emailingFabMsg === msg" (click)="emailFabMsg(msg)">
+              {{ emailingFabMsg === msg ? '✓ Sent' : 'Email me' }}
+            </button>
           </div>
 
           <!-- User bubble -->

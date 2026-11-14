@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, isDevMode } from '@angular/core';
-import { catchError, Observable, throwError } from 'rxjs';
+import { catchError, map, Observable, throwError } from 'rxjs';
 import { environment } from './environments/environment.prod';
 
 @Injectable({
@@ -16,7 +16,13 @@ export class UserService {
    getUsers(): Observable<any> {
        return this.http
          .get<any>(this.getBaseApiUrl() + '/x/api/v2/us/ur/findAll')
-         .pipe(catchError(this.handleError))
+         .pipe(
+           map((users: any[]) => Array.isArray(users) ? users.filter((u: any) => {
+             const state = String(u.accountState || '').toLowerCase();
+             return state !== 'suspended' && state !== 'closed' && state !== 'deactivated' && state !== 'inactive';
+           }) : users),
+           catchError(this.handleError)
+         )
      }
 
     deleteUsers(id: number): Observable<any> {

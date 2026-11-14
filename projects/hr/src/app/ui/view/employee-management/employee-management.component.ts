@@ -259,7 +259,7 @@ statusOptions = [
   }
   fetchEmployees() {
     const startedAt = this.startLoading();
-    this.employeeService.getAllEmployee().subscribe({
+    this.employeeService.getAllEmployeeAdmin().subscribe({
       next: (employees) => {
         this.employees = this.sortEmployeesLatest(employees);
         this.uniqueLevels = [

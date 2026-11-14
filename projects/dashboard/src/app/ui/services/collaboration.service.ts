@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, catchError, of } from 'rxjs';
+import { Observable, catchError, of, map } from 'rxjs';
 import { environment } from '../sharedComponent/service/environments/environment';
 
 // damilola worked on this: collaboration and analytics API wiring for the new workspace UI.
@@ -608,11 +608,16 @@ export class CollaborationService {
 
   // ── Employees ─────────────────────────────────────────
 
-  /** GET /x/api/v2/hr/employees — returns array or paginated wrapper */
+  /** GET /x/api/v2/hr/employees — returns only ACTIVE employees */
   getAllEmployees(): Observable<any> {
     return this.http.get<any>(`${this.baseUrl}/x/api/v2/hr/employees`, {
       headers: this.headers,
-    });
+    }).pipe(
+      map((data: any) => {
+        const list: any[] = Array.isArray(data) ? data : (data?.content ?? data?.data ?? []);
+        return list.filter((e: any) => e.employeeStatus === 'ACTIVE');
+      })
+    );
   }
 
   /** GET /x/api/v2/us/ur/findAllUserPrimaryInformation */

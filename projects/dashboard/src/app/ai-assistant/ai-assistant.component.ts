@@ -42,6 +42,7 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
   private routerSub?: Subscription;
   private shouldScrollToBottom = false;
   copiedFabMsg: FloatingChatMessage | null = null;
+  emailingFabMsg: FloatingChatMessage | null = null;
   private settingsListener = (e: Event) => {
     const detail = (e as CustomEvent).detail;
     this.isEnabled = detail.enabled !== false;
@@ -93,8 +94,18 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
   }
 
   emailFabMsg(msg: FloatingChatMessage): void {
-    const body = encodeURIComponent(msg.text);
-    window.open(`mailto:?subject=${encodeURIComponent('OptimaX Assistant Response')}&body=${body}`);
+    if (this.emailingFabMsg === msg) return;
+    const to = sessionStorage.getItem('email') || '';
+    if (!to) return;
+    this.emailingFabMsg = msg;
+    this.chatApi.sendNotificationEmail(
+      to,
+      'OptimaX Assistant Response',
+      msg.text,
+    ).subscribe({
+      next: () => { setTimeout(() => { this.emailingFabMsg = null; }, 2000); },
+      error: () => { this.emailingFabMsg = null; },
+    });
   }
 
   ngOnDestroy(): void {
@@ -183,10 +194,26 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
           aiMsg.streaming = false;
           this.isTyping = false;
           this.shouldScrollToBottom = true;
+          if (this.activeSessionId !== null) {
+            this.chatApi.getMessages(this.activeSessionId).subscribe({
+              next: (msgs) => {
+                const lastAi = [...msgs].reverse().find(m => m.role === 'assistant');
+                if (lastAi) {
+                  aiMsg.text = lastAi.content;
+                  this.shouldScrollToBottom = true;
+                }
+              },
+            });
+          }
         }
       },
       error: (err: unknown) => {
         console.error('[AI-FAB stream error]', err instanceof Error ? err.message : err);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('HTTP 4') || msg.includes('HTTP 5')) {
+          this.activeSessionId = null;
+          localStorage.removeItem('fab_session_id');
+        }
         this.fallbackResponse(aiMsg);
       },
       complete: () => {

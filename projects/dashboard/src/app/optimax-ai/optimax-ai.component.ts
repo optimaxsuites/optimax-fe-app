@@ -11,6 +11,19 @@ import { AiChatApiService, AiSession } from '../ui/services/ai-chat-api.service'
 import { CollaborationService, CollabChannel } from '../ui/services/collaboration.service';
 import { Subscription } from 'rxjs';
 
+export interface MsgChart {
+  series: any;
+  chart: any;
+  labels?: string[];
+  xaxis?: any;
+  title?: any;
+  legend?: any;
+  dataLabels?: any;
+  colors?: string[];
+  plotOptions?: any;
+  isBar: boolean;
+}
+
 export interface UiChatMessage {
   id?: number;
   uid: string;
@@ -21,6 +34,7 @@ export interface UiChatMessage {
   loading?: boolean;
   streaming?: boolean;
   error?: boolean;
+  chart?: MsgChart;
 }
 
 interface SuggestedPrompt {
@@ -104,6 +118,9 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   emailTo = '';
   emailSubject = '';
   emailBody = '';
+  emailChart?: MsgChart;
+  emailSending = false;
+  emailResult = '';
 
   showScrollBtn = false;
 
@@ -208,14 +225,18 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.sessionToolCalls = [];
     this.chatApi.getMessages(id).subscribe({
       next: (msgs) => {
-        this.messages = msgs.map((m) => ({
-          id: m.id,
-          uid: this.genUid(),
-          sender: m.role === 'user' ? 'user' : 'ai' as const,
-          text: m.content,
-          time: this.formatTime(m.createdAt),
-          isoTime: m.createdAt,
-        }));
+        this.messages = msgs.map((m) => {
+          const base: UiChatMessage = {
+            id: m.id, uid: this.genUid(),
+            sender: m.role === 'user' ? 'user' : 'ai' as const,
+            text: m.content, time: this.formatTime(m.createdAt), isoTime: m.createdAt,
+          };
+          if (m.role === 'assistant') {
+            const { chart, cleanText } = this.parseChart(m.content);
+            if (chart) { base.chart = chart; base.text = cleanText; }
+          }
+          return base;
+        });
         this.loadingMessages = false;
         this.shouldScroll = true;
         setTimeout(() => this.scrollToBottom(), 80);
@@ -358,7 +379,8 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
                 if (lastAi) {
                   const i2 = this.messages.findIndex(m => m.uid === uid);
                   if (i2 !== -1) {
-                    this.messages[i2] = { ...this.messages[i2], text: lastAi.content };
+                    const { chart, cleanText } = this.parseChart(lastAi.content);
+                    this.messages[i2] = { ...this.messages[i2], text: cleanText, chart: chart || undefined };
                     this.messages = [...this.messages];
                     this.cdr.detectChanges();
                     setTimeout(() => this.cdr.detectChanges(), 0);
@@ -416,6 +438,150 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         this.aiTyping = false;
       },
     });
+  }
+
+  // ── Chart parsing ─────────────────────────────────────────────────────────
+
+  private parseChart(text: string): { chart: MsgChart | null; cleanText: string } {
+    // Try ```json ... ``` fences first
+    const fenced = text.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/i);
+    if (fenced) {
+      try {
+        const json = JSON.parse(fenced[1].trim());
+        if (json.chartType) {
+          return { chart: this.buildChart(json), cleanText: text.replace(/```(?:json)?\s*[\s\S]*?```/i, '').trim() };
+        }
+      } catch {}
+    }
+    // Find first balanced JSON block containing "chartType"
+    let pos = 0;
+    while (pos < text.length) {
+      const start = text.indexOf('{', pos);
+      if (start === -1) break;
+      let depth = 0, end = -1;
+      for (let i = start; i < text.length; i++) {
+        if (text[i] === '{') depth++;
+        else if (text[i] === '}') { depth--; if (!depth) { end = i; break; } }
+      }
+      if (end === -1) break;
+      try {
+        const json = JSON.parse(text.slice(start, end + 1));
+        if (json.chartType) {
+          return { chart: this.buildChart(json), cleanText: (text.slice(0, start) + text.slice(end + 1)).trim() };
+        }
+      } catch {}
+      pos = start + 1;
+    }
+    return { chart: null, cleanText: text };
+  }
+
+  private buildChart(json: any): MsgChart {
+    const type = String(json.chartType || 'pie').toLowerCase();
+    const title = json.title || '';
+    const rawData: Record<string, number> = json.data || {};
+    const COLORS = ['#2e6276','#059669','#3b82f6','#ea580c','#9333ea','#d97706','#6366f1','#ec4899','#14b8a6'];
+    const labels = Object.keys(rawData);
+    const values = labels.map(k => Number(rawData[k]) || 0);
+    const titleOpt = title ? { text: title, align: 'center' as any, style: { fontSize: '13px', fontFamily: 'DM Sans, sans-serif', color: '#2e4a5a', fontWeight: '600' } } : undefined;
+    const isBar = type === 'bar' || type === 'column' || type === 'line';
+    if (isBar) {
+      return {
+        isBar: true,
+        series: [{ name: title || 'Value', data: values }],
+        chart: { type: type === 'line' ? 'line' : 'bar', height: 280, toolbar: { show: false }, fontFamily: 'DM Sans, sans-serif' },
+        xaxis: { categories: labels, labels: { style: { fontSize: '11px' } } },
+        title: titleOpt,
+        dataLabels: { enabled: false },
+        colors: COLORS,
+      };
+    }
+    return {
+      isBar: false,
+      series: values,
+      chart: { type: 'donut', height: 300, toolbar: { show: false }, fontFamily: 'DM Sans, sans-serif' },
+      labels,
+      title: titleOpt,
+      legend: { position: 'bottom', fontSize: '11px', fontFamily: 'DM Sans, sans-serif' },
+      dataLabels: { enabled: true, formatter: (val: number) => `${Number(val).toFixed(1)}%` },
+      colors: COLORS,
+      plotOptions: { pie: { donut: { size: '60%', labels: { show: true, total: { show: true, label: 'Total', fontSize: '12px' } } } } },
+    };
+  }
+
+  private buildEmailChartHtml(c: MsgChart): string {
+    const COLORS = c.colors || ['#2e6276','#059669','#3b82f6','#ea580c','#9333ea','#d97706','#6366f1','#ec4899','#14b8a6'];
+    const title: string = c.title?.text || '';
+    let labels: string[] = [];
+    let values: number[] = [];
+    if (c.isBar) {
+      labels = c.xaxis?.categories || [];
+      values = (Array.isArray(c.series) && c.series[0]?.data) ? c.series[0].data : [];
+    } else {
+      labels = c.labels || [];
+      values = Array.isArray(c.series) ? c.series : [];
+    }
+    const total = values.reduce((a, b) => a + b, 0) || 1;
+    const max = Math.max(...values) || 1;
+
+    // bgcolor attribute is used alongside inline style to survive Gmail dark-mode
+    const titleRow = title
+      ? `<tr><td colspan="3" align="center" style="font-family:Arial,sans-serif;font-size:14px;font-weight:700;color:#2e4a5a;padding:14px 16px 10px;letter-spacing:0.01em;">${title}</td></tr>`
+      : '';
+
+    if (!c.isBar) {
+      // ── Pie / donut ── full-width stacked colour bar (560 px) + legend
+      const TOTAL_PX = 560;
+      const segCells = labels.map((lbl, i) => {
+        const px = Math.round(((values[i] || 0) / total) * TOTAL_PX);
+        if (px === 0) return '';
+        const color = COLORS[i % COLORS.length];
+        return `<td width="${px}" height="28" bgcolor="${color}" style="background:${color};font-size:0;line-height:0;" title="${lbl}">&nbsp;</td>`;
+      }).join('');
+      const segBar = `<tr><td colspan="3" style="padding:0 16px 12px;">
+        <table cellpadding="0" cellspacing="0" width="560" style="border-collapse:collapse;border-radius:4px;overflow:hidden;"><tr>${segCells}</tr></table>
+      </td></tr>`;
+
+      const legendRows = labels.map((lbl, i) => {
+        const val = values[i] || 0;
+        const pct = ((val / total) * 100).toFixed(1);
+        const color = COLORS[i % COLORS.length];
+        return `<tr>
+          <td width="20" style="padding:5px 8px 5px 16px;vertical-align:middle;">
+            <table cellpadding="0" cellspacing="0"><tr><td width="13" height="13" bgcolor="${color}" style="background:${color};font-size:0;border-radius:3px;">&nbsp;</td></tr></table>
+          </td>
+          <td style="padding:5px 12px;font-family:Arial,sans-serif;font-size:12px;color:#1a2733;vertical-align:middle;">${lbl}</td>
+          <td align="right" style="padding:5px 16px 5px 0;font-family:Arial,sans-serif;font-size:12px;font-weight:700;color:#1a2733;white-space:nowrap;vertical-align:middle;">${val.toLocaleString()} <span style="font-weight:400;color:#6b7280;">(${pct}%)</span></td>
+        </tr>`;
+      }).join('');
+
+      return `<table cellpadding="0" cellspacing="0" width="592" bgcolor="#f4f8fa" style="background:#f4f8fa;border:1px solid #d0dde5;border-radius:6px;border-collapse:separate;margin:0 0 20px;font-family:Arial,sans-serif;">
+        ${titleRow}${segBar}${legendRows}
+        <tr><td height="14" colspan="3">&nbsp;</td></tr>
+      </table>`;
+    }
+
+    // ── Bar chart ── horizontal coloured bars (pixel-width, bgcolor for email clients)
+    const BAR_PX = 300;
+    const barRows = labels.map((lbl, i) => {
+      const val = values[i] || 0;
+      const fillPx = Math.max(2, Math.round((val / max) * BAR_PX));
+      const remPx = BAR_PX - fillPx;
+      const color = COLORS[i % COLORS.length];
+      const barTable = `<table cellpadding="0" cellspacing="0" width="${BAR_PX}" style="border-collapse:collapse;"><tr>
+        <td width="${fillPx}" height="18" bgcolor="${color}" style="background:${color};font-size:0;line-height:0;border-radius:3px 0 0 3px;">&nbsp;</td>
+        ${remPx > 0 ? `<td width="${remPx}" height="18" bgcolor="#dce8ef" style="background:#dce8ef;font-size:0;line-height:0;border-radius:0 3px 3px 0;">&nbsp;</td>` : ''}
+      </tr></table>`;
+      return `<tr>
+        <td width="140" style="padding:6px 10px 6px 16px;font-family:Arial,sans-serif;font-size:12px;color:#1a2733;white-space:nowrap;vertical-align:middle;">${lbl}</td>
+        <td width="${BAR_PX}" style="padding:6px 10px;vertical-align:middle;">${barTable}</td>
+        <td align="right" style="padding:6px 16px 6px 0;font-family:Arial,sans-serif;font-size:12px;font-weight:700;color:${color};white-space:nowrap;vertical-align:middle;">${val.toLocaleString()}</td>
+      </tr>`;
+    }).join('');
+
+    return `<table cellpadding="0" cellspacing="0" width="592" bgcolor="#f4f8fa" style="background:#f4f8fa;border:1px solid #d0dde5;border-radius:6px;border-collapse:separate;margin:0 0 20px;font-family:Arial,sans-serif;">
+      ${titleRow}${barRows}
+      <tr><td height="14" colspan="3">&nbsp;</td></tr>
+    </table>`;
   }
 
   // ── UI helpers ────────────────────────────────────────────────────────────
@@ -545,17 +711,42 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         }
 
         if (idMap.size > 0) {
-          this.collabService.getUsersInfo(Array.from(idMap.keys())).subscribe({
-            next: (users) => {
-              this.dmPeople = Array.from(idMap.entries()).map(([uid, chId]) => {
-                const u = users.find(x => Number(x.userId) === Number(uid));
-                return { userId: uid, name: u?.fullname || u?.username || u?.email || `User ${uid}`, channelId: chId };
+          this.collabService.getAllUserPrimaryInformation().subscribe({
+            next: (allUsers) => {
+              // exclude suspended/closed accounts; include active and blank-state users
+              const activeUsers = allUsers.filter(u => {
+                const state = ((u.accountState || (u as any).user?.accountState || '') as string).toLowerCase();
+                return state !== 'suspended' && state !== 'closed' && state !== 'deactivated' && state !== 'inactive';
               });
+              const activeById = new Map<number, typeof allUsers[0]>();
+              for (const u of activeUsers) {
+                const uid2 = Number(u.userId ?? (u as any).id ?? 0);
+                if (uid2 > 0) activeById.set(uid2, u);
+              }
+              this.dmPeople = Array.from(idMap.entries()).reduce<{ userId: number; name: string; channelId: number }[]>((acc, [uid, chId]) => {
+                const u = activeById.get(Number(uid));
+                if (!u) return acc; // not active — exclude
+                const name = u.fullname || u.username || u.email || '';
+                acc.push({ userId: uid, name: name || `User ${uid}`, channelId: chId });
+                return acc;
+              }, []);
             },
             error: () => {
-              this.dmPeople = Array.from(idMap.entries()).map(([uid, chId]) => ({
-                userId: uid, name: `User ${uid}`, channelId: chId,
-              }));
+              // fallback: show all DM partners without filtering
+              this.collabService.getUsersInfo(Array.from(idMap.keys())).subscribe({
+                next: (users) => {
+                  this.dmPeople = Array.from(idMap.entries()).map(([uid, chId]) => {
+                    const u = users.find(x => Number((x as any).userId ?? (x as any).id ?? 0) === Number(uid));
+                    const name = (u as any)?.fullname || (u as any)?.username || (u as any)?.email || '';
+                    return { userId: uid, name: name || `User ${uid}`, channelId: chId };
+                  });
+                },
+                error: () => {
+                  this.dmPeople = Array.from(idMap.entries()).map(([uid, chId]) => ({
+                    userId: uid, name: `User ${uid}`, channelId: chId,
+                  }));
+                },
+              });
             },
           });
         }
@@ -569,7 +760,9 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     if (!this.shareTargetChannelId || !this.shareModalMsg || this.shareSending) return;
     this.shareSending = true;
     this.shareError = '';
-    const userId = parseInt(sessionStorage.getItem('userid') || '0', 10);
+    const userId = parseInt(
+      sessionStorage.getItem('userid') || sessionStorage.getItem('userId') || '0', 10
+    );
     const sessionTitle = this.activeSession?.title || 'OptimaXAI';
     const module = this.getSessionModule(sessionTitle);
     const content =
@@ -595,15 +788,30 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.emailTo = '';
     this.emailSubject = `OptimaXAI Report — ${this.activeSession?.title || 'Chat'}`;
     this.emailBody = msg.text;
+    this.emailChart = msg.chart;
+    this.emailSending = false;
+    this.emailResult = '';
     this.emailDialogOpen = true;
   }
 
   sendEmail() {
-    const to = encodeURIComponent(this.emailTo);
-    const subject = encodeURIComponent(this.emailSubject);
-    const body = encodeURIComponent(this.emailBody);
-    window.open(`mailto:${to}?subject=${subject}&body=${body}`);
-    this.emailDialogOpen = false;
+    const to = this.emailTo.trim();
+    if (!to || this.emailSending) return;
+    this.emailSending = true;
+    this.emailResult = '';
+    const chartHtml = this.emailChart ? this.buildEmailChartHtml(this.emailChart) : '';
+    this.chatApi.sendNotificationEmail(to, this.emailSubject, this.emailBody, chartHtml).subscribe({
+      next: () => {
+        this.emailSending = false;
+        this.emailResult = 'sent';
+        setTimeout(() => { this.emailDialogOpen = false; this.emailResult = ''; }, 1500);
+      },
+      error: (err: any) => {
+        this.emailSending = false;
+        this.emailResult = 'error';
+        console.error('[sendEmail]', err);
+      },
+    });
   }
 
   downloadConversation() {

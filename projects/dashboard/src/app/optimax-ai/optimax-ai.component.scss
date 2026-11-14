@@ -480,6 +480,15 @@
   padding: 6px 12px 10px; border-top: 1px solid #eef2f5;
 }
 
+.oai-chart-block {
+  padding: 8px 4px 4px;
+  background: #fff;
+  border-radius: 10px;
+  border: 1px solid #e8edf1;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
 /* markdown body — ::ng-deep required because ngx-markdown renders outside Angular's scope */
 .oai-response-body {
   padding: 14px 18px 16px;
@@ -900,7 +909,26 @@
   font-size: 10px; font-weight: 700; text-transform: uppercase;
   letter-spacing: .07em; color: #a0b0bc; display: block; margin-bottom: 5px;
 }
-.oai-share-preview-text { font-size: 12px; color: #2e4a5a; line-height: 1.5; }
+.oai-share-preview-text {
+  font-size: 12px; color: #2e4a5a; line-height: 1.5;
+  max-height: 200px; overflow-y: auto;
+}
+
+::ng-deep .oai-share-preview-text {
+  p { margin: 0 0 6px; }
+  strong { font-weight: 600; }
+  em { font-style: italic; }
+  h1, h2, h3 { font-size: 13px; font-weight: 700; margin: 6px 0 4px; }
+  table {
+    width: 100%; border-collapse: collapse; font-size: 11px; margin: 6px 0;
+    th, td { border: 1px solid #c8d8e0; padding: 5px 8px; text-align: left; vertical-align: top; }
+    th { background: #eef3f6; font-weight: 600; color: #2e6276; white-space: nowrap; }
+    tr:nth-child(even) td { background: #f7fafc; }
+  }
+  ul, ol { margin: 4px 0 6px 16px; padding: 0; }
+  li { margin-bottom: 2px; }
+  code { font-family: monospace; background: #f0f4f7; padding: 1px 4px; border-radius: 3px; font-size: 11px; }
+}
 
 .oai-modal-footer {
   padding: 12px 20px 16px; border-top: 1px solid #f0f4f7;
@@ -940,4 +968,39 @@
   outline: none; resize: vertical; min-height: 140px;
   transition: border-color .15s;
   &:focus { border-color: rgba(46,98,118,.5); }
+}
+
+.oai-email-chart-wrap {
+  border: 1.5px solid #e2e8ed; border-radius: 10px; padding: 8px 4px;
+  background: #fafcfd; overflow: hidden;
+}
+
+.oai-email-preview {
+  border: 1.5px solid #e2e8ed; border-radius: 10px; padding: 12px 14px;
+  font-size: 13px; color: #1a2733; font-family: 'DM Sans', sans-serif;
+  min-height: 140px; max-height: 320px; overflow-y: auto;
+  background: #fafcfd; line-height: 1.6;
+}
+
+::ng-deep .oai-email-preview {
+  p { margin: 0 0 8px; }
+  p:last-child { margin-bottom: 0; }
+  strong { font-weight: 600; }
+  em { font-style: italic; }
+  code { font-family: monospace; background: #f0f4f7; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+
+  table {
+    width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0;
+    th, td { border: 1px solid #d1dde5; padding: 6px 10px; text-align: left; vertical-align: top; }
+    th { background: #eef3f6; font-weight: 600; color: #2e6276; white-space: nowrap; }
+    tr:nth-child(even) td { background: #f7fafc; }
+    tr:hover td { background: #edf2f7; }
+  }
+
+  ul, ol { margin: 4px 0 8px 18px; padding: 0; }
+  li { margin-bottom: 2px; }
+  h1, h2, h3 { margin: 10px 0 4px; font-weight: 600; }
+  h1 { font-size: 16px; }
+  h2 { font-size: 14px; }
+  h3 { font-size: 13px; }
 }
