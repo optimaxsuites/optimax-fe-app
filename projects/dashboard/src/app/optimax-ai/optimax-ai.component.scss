@@ -649,14 +649,30 @@
 .oai-ctx-panel {
   width: 236px; min-width: 236px; display: flex; flex-direction: column;
   height: 100%; background: #fff; border-left: 1px solid #e2e8ed; overflow: hidden;
-  flex-shrink: 0;
+  flex-shrink: 0; transition: width .22s ease, min-width .22s ease;
+
+  &.collapsed {
+    width: 36px;
+    min-width: 36px;
+  }
 }
 .oai-ctx-header {
   padding: 14px 14px 0; border-bottom: 1px solid #e2e8ed; flex-shrink: 0;
 }
+.oai-ctx-header-top {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 10px; min-height: 16px;
+}
+.oai-ctx-toggle-btn {
+  width: 20px; height: 20px; border-radius: 6px; border: 1px solid #e2e8ed;
+  background: #f8fafc; cursor: pointer; display: flex; align-items: center;
+  justify-content: center; color: #8ba0ae; flex-shrink: 0; transition: all .15s;
+  svg { transition: transform .22s ease; }
+  &:hover { background: #eaf2f6; border-color: rgba(46,98,118,.35); color: #2e6276; }
+}
 .oai-ctx-title {
   display: block; font-size: 10px; font-weight: 700; text-transform: uppercase;
-  letter-spacing: .1em; color: #8ba0ae; margin-bottom: 10px;
+  letter-spacing: .1em; color: #8ba0ae; flex: 1;
 }
 .oai-ctx-tabs {
   display: flex; gap: 2px;

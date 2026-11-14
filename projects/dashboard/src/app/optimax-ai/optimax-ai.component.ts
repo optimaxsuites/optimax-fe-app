@@ -52,6 +52,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   // Context panel
   ctxTab: 'data' | 'tools' | 'history' = 'data';
+  ctxCollapsed = false;
   expandedGroup: string | null = null;
 
   toggleGroup(label: string) {
@@ -340,6 +341,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
             }];
           }
           this.cdr.detectChanges();
+          setTimeout(() => this.cdr.detectChanges(), 0);
           this.aiTyping = false;
           this.activeStreamMsg = null;
           this.activeCalls = [];
