@@ -420,20 +420,22 @@
     </div>
   </main>
 
+  <!-- ═══════════ CONTEXT PANEL TOGGLE TAB ═══════════ -->
+  <button class="oai-ctx-toggle-tab" (click)="ctxCollapsed = !ctxCollapsed"
+          [title]="ctxCollapsed ? 'Show panel' : 'Hide panel'">
+    <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"
+         [style.transform]="ctxCollapsed ? 'rotate(180deg)' : 'rotate(0deg)'"
+         style="transition: transform .22s ease">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+    </svg>
+  </button>
+
   <!-- ═══════════ CONTEXT PANEL ═══════════ -->
   <div class="oai-ctx-panel" [class.collapsed]="ctxCollapsed">
 
     <div class="oai-ctx-header">
-      <div class="oai-ctx-header-top">
-        <span class="oai-ctx-title" *ngIf="!ctxCollapsed">Live Context</span>
-        <button class="oai-ctx-toggle-btn" (click)="ctxCollapsed = !ctxCollapsed" [title]="ctxCollapsed ? 'Expand panel' : 'Collapse panel'">
-          <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"
-               [style.transform]="ctxCollapsed ? 'rotate(180deg)' : 'rotate(0deg)'">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
-          </svg>
-        </button>
-      </div>
-      <div class="oai-ctx-tabs" *ngIf="!ctxCollapsed">
+      <span class="oai-ctx-title">Live Context</span>
+      <div class="oai-ctx-tabs">
         <button class="oai-ctx-tab" [class.active]="ctxTab === 'data'" (click)="ctxTab = 'data'">Data</button>
         <button class="oai-ctx-tab" [class.active]="ctxTab === 'tools'" (click)="ctxTab = 'tools'">
           Tools
@@ -443,7 +445,7 @@
       </div>
     </div>
 
-    <div class="oai-ctx-body" *ngIf="!ctxCollapsed">
+    <div class="oai-ctx-body">
 
       <!-- ── Data tab ── -->
       <ng-container *ngIf="ctxTab === 'data'">
