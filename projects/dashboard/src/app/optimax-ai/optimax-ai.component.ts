@@ -342,12 +342,31 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
             }];
           }
           this.cdr.detectChanges();
-          setTimeout(() => this.cdr.detectChanges(), 0);
           this.aiTyping = false;
           this.activeStreamMsg = null;
           this.activeCalls = [];
           this.shouldScroll = true;
           this.loadSessions();
+          // Re-fetch from backend: the stored message has correct newlines; the SSE
+          // stream loses them. This is the same source that makes reload work.
+          const uid = placeholder.uid;
+          const sid = this.activeSessionId;
+          if (sid) {
+            this.chatApi.getMessages(sid).subscribe({
+              next: (msgs) => {
+                const lastAi = [...msgs].reverse().find(m => m.role === 'assistant');
+                if (lastAi) {
+                  const i2 = this.messages.findIndex(m => m.uid === uid);
+                  if (i2 !== -1) {
+                    this.messages[i2] = { ...this.messages[i2], text: lastAi.content };
+                    this.messages = [...this.messages];
+                    this.cdr.detectChanges();
+                    setTimeout(() => this.cdr.detectChanges(), 0);
+                  }
+                }
+              },
+            });
+          }
         }
       },
       error: (err: unknown) => {

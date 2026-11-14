@@ -133,10 +133,7 @@ export class AiChatApiService {
                   if (line.startsWith('event:')) {
                     currentEvent = line.slice(6).trim();
                   } else if (line.startsWith('data:')) {
-                    // SSE spec: strip one optional leading space after "data:"
-                    // An empty data field = newline character (backend sends bare `data:` for \n tokens)
-                    const stripped = line.slice(5).replace(/^ /, '');
-                    const data = stripped === '' ? '\n' : stripped.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+                    const data = line.slice(5);
                     if (currentEvent === 'token') {
                       zone.run(() => observer.next({ type: 'token', data }));
                     } else if (currentEvent === 'done') {
