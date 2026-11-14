@@ -35,12 +35,30 @@
 /* ─── sidebar ────────────────────────────────────────────────────────────── */
 .oai-sidebar {
   width: 252px;
-  min-width: 252px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
   background: #fff;
   border-right: 1px solid #e2e8ed;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: width .22s ease;
+
+  &.collapsed {
+    width: 0;
+    border-right-color: transparent;
+  }
+}
+
+/* sidebar toggle tab */
+.oai-sidebar-toggle-tab {
+  width: 14px; flex-shrink: 0; align-self: stretch;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding-top: 20px; margin: 0; outline: none;
+  background: #f0f4f7; border: none; border-right: 1px solid #e2e8ed;
+  cursor: pointer; color: #a0b0bc; transition: background .15s, color .15s;
+  &:hover { background: #e2eaee; color: #2e6276; }
 }
 
 .oai-brand {
@@ -647,8 +665,9 @@
 
 /* ─── context panel toggle tab ───────────────────────────────────────────── */
 .oai-ctx-toggle-tab {
-  width: 14px; flex-shrink: 0; display: flex; align-items: flex-start;
-  justify-content: center; padding-top: 20px;
+  width: 14px; flex-shrink: 0; align-self: stretch;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding-top: 20px; margin: 0; outline: none;
   background: #f0f4f7; border: none; border-left: 1px solid #e2e8ed;
   cursor: pointer; color: #a0b0bc; transition: background .15s, color .15s;
   &:hover { background: #e2eaee; color: #2e6276; }

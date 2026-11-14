@@ -53,6 +53,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   // Context panel
   ctxTab: 'data' | 'tools' | 'history' = 'data';
   ctxCollapsed = false;
+  sidebarCollapsed = false;
   expandedGroup: string | null = null;
 
   toggleGroup(label: string) {

@@ -1,7 +1,7 @@
 <div class="oai-shell" (click)="downloadMenuForMsg = null">
 
   <!-- ═══════════ SIDEBAR ═══════════ -->
-  <aside class="oai-sidebar">
+  <aside class="oai-sidebar" [class.collapsed]="sidebarCollapsed">
 
     <!-- Brand -->
     <div class="oai-brand">
@@ -118,6 +118,16 @@
       </div>
     </div>
   </aside>
+
+  <!-- sidebar toggle tab -->
+  <button class="oai-sidebar-toggle-tab" (click)="sidebarCollapsed = !sidebarCollapsed"
+          [title]="sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'">
+    <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"
+         [style.transform]="sidebarCollapsed ? 'rotate(0deg)' : 'rotate(180deg)'"
+         style="transition: transform .22s ease">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+    </svg>
+  </button>
 
   <!-- ═══════════ MAIN ═══════════ -->
   <main class="oai-main">
