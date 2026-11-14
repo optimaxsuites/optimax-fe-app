@@ -7,8 +7,6 @@ import {
   ElementRef,
   AfterViewChecked,
 } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
-import { marked } from 'marked';
 import { AiChatApiService, AiSession } from '../ui/services/ai-chat-api.service';
 import { CollaborationService, CollabChannel } from '../ui/services/collaboration.service';
 import { Subscription } from 'rxjs';
@@ -18,7 +16,6 @@ export interface UiChatMessage {
   uid: string;
   sender: 'user' | 'ai';
   text: string;
-  html?: SafeHtml;
   time: string;
   isoTime?: string;
   loading?: boolean;
@@ -148,27 +145,8 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
   constructor(
     private chatApi: AiChatApiService,
     private collabService: CollaborationService,
-    private sanitizer: DomSanitizer,
     private cdr: ChangeDetectorRef,
   ) {}
-
-  renderMd(text: string): SafeHtml {
-    if (!text) return this.sanitizer.bypassSecurityTrustHtml('');
-    try {
-      const html = marked.parse(text, { async: false }) as string;
-      return this.sanitizer.bypassSecurityTrustHtml(html);
-    } catch {
-      return this.sanitizer.bypassSecurityTrustHtml(`<pre>${text}</pre>`);
-    }
-  }
-
-  formatMsg(msg: UiChatMessage) {
-    const idx = this.messages.findIndex(m => m.uid === msg.uid);
-    if (idx === -1) return;
-    this.messages[idx] = { ...msg, html: this.renderMd(msg.text) };
-    this.messages = [...this.messages];
-    this.cdr.detectChanges();
-  }
 
   onChatScroll() {
     const el = this.chatContainer?.nativeElement;
@@ -233,7 +211,6 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
           uid: this.genUid(),
           sender: m.role === 'user' ? 'user' : 'ai' as const,
           text: m.content,
-          html: m.role !== 'user' ? this.renderMd(m.content) : undefined,
           time: this.formatTime(m.createdAt),
           isoTime: m.createdAt,
         }));
@@ -347,7 +324,6 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
             this.messages[idx] = {
               ...placeholder,
               text: accumulated,
-              html: this.renderMd(accumulated),
               loading: false,
               streaming: false,
             };
@@ -357,7 +333,6 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
               uid: placeholder.uid,
               sender: 'ai' as const,
               text: accumulated,
-              html: this.renderMd(accumulated),
               time: placeholder.time,
               isoTime: placeholder.isoTime,
               loading: false,
@@ -389,7 +364,6 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
         if (idx !== -1 && placeholder.streaming) {
           this.messages[idx] = {
             ...placeholder,
-            html: this.renderMd(placeholder.text),
             loading: false,
             streaming: false,
           };

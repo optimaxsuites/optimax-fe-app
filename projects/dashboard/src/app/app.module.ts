@@ -56,6 +56,7 @@ import {
 } from './ui/sharedComponent/service/auth-service/auth0-shim';
 import { AuthInterceptor } from './ui/sharedComponent/service/auth-service/auth.interceptor.service';
 import { OptimaxaiComponent } from './optimax-ai/optimax-ai.component';
+import { MdPipe } from './optimax-ai/md.pipe';
 import { CommunicationComponent } from './communication/communication.component';
 import { AnalyticsComponent } from './analytics/analytics.component';
 // import { MarkdownPipe } from './optimax-ai/optimax-ai.component';
@@ -93,6 +94,7 @@ import { CommunicationReuseStrategy } from './communication/communication-reuse.
     HrDashboardComponent,
     SideModalComponent,
     OptimaxaiComponent,
+    MdPipe,
     CommunicationComponent,
     AnalyticsComponent,
     // ChatSidebarComponent,
