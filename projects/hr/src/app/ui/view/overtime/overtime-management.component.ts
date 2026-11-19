@@ -23,6 +23,10 @@ export interface OvertimeRule {
   levelId: number | null;
 }
 
+/** Marks a failed request; a successful save may legitimately return an empty (null) body. */
+const FAILED = Symbol('failed');
+const asList = (v: any): any[] => (Array.isArray(v) ? v : (v?.content ?? v?.data ?? []));
+
 @Component({
   selector: 'app-overtime-management',
   templateUrl: './overtime-management.component.html',
@@ -71,9 +75,9 @@ export class OvertimeManagementComponent implements OnInit {
       levels: this.http.get<Level[]>(`${this.BASE}/levels?size=200`).pipe(catchError(() => of([]))),
     }).subscribe({
       next: (data) => {
-        this.rules  = data.rules  ?? [];
-        this.types  = data.types  ?? [];
-        this.levels = data.levels ?? [];
+        this.rules  = asList(data.rules);
+        this.types  = asList(data.types);
+        this.levels = asList(data.levels);
         this.loading = false;
       },
       error: () => { this.error = true; this.loading = false; },
@@ -121,9 +125,9 @@ export class OvertimeManagementComponent implements OnInit {
     const req = this.editingRuleId
       ? this.http.put<any>(url, this.ruleForm)
       : this.http.post<OvertimeRule>(url, this.ruleForm);
-    req.pipe(catchError((e: HttpErrorResponse) => { this.showToast(e.message ?? 'Error', 'error'); this.saving = false; return of(null); }))
+    req.pipe(catchError((e: HttpErrorResponse) => { this.showToast(e.error?.message || e.message || 'Error', 'error'); this.saving = false; return of(FAILED); }))
       .subscribe(res => {
-        if (res !== null) {
+        if (res !== FAILED) {
           this.showToast(this.editingRuleId ? 'Rule updated' : 'Rule created', 'success');
           this.showRuleModal = false;
           this.load();
@@ -159,9 +163,9 @@ export class OvertimeManagementComponent implements OnInit {
     const req = this.editingTypeId
       ? this.http.put<any>(url, this.typeForm)
       : this.http.post<OvertimeType>(url, this.typeForm);
-    req.pipe(catchError((e: HttpErrorResponse) => { this.showToast(e.message ?? 'Error', 'error'); this.saving = false; return of(null); }))
+    req.pipe(catchError((e: HttpErrorResponse) => { this.showToast(e.error?.message || e.message || 'Error', 'error'); this.saving = false; return of(FAILED); }))
       .subscribe(res => {
-        if (res !== null) {
+        if (res !== FAILED) {
           this.showToast(this.editingTypeId ? 'Type updated' : 'Type created', 'success');
           this.showTypeModal = false;
           this.load();
@@ -184,8 +188,9 @@ export class OvertimeManagementComponent implements OnInit {
       ? `${this.BASE}/overtimes/${id}`
       : `${this.BASE}/overtimeTypes/${id}`;
     this.http.delete(url).pipe(
-      catchError((e: HttpErrorResponse) => { this.showToast(e.message ?? 'Error', 'error'); this.deleting = false; return of(null); })
-    ).subscribe(() => {
+      catchError((e: HttpErrorResponse) => { this.showToast(e.error?.message || e.message || 'Error', 'error'); this.deleting = false; return of(FAILED); })
+    ).subscribe((res) => {
+      if (res === FAILED) return;
       this.showToast('Deleted successfully', 'success');
       this.showDeleteConfirm = false;
       this.deletePending = null;

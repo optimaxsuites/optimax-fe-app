@@ -1225,7 +1225,7 @@ public createGroup(group: Omit<CooperativeLoanGroup, 'id'>): Observable<Cooperat
     return of({ ...request });
   }
 
-  public recordGroupContribution(membershipId: number, payload: { amount: number; contributionMonth: string; contributedAt?: string }): Observable<CooperativeContributionEntry | undefined> {
+  public recordGroupContribution(membershipId: number, payload: { amount: number; contributionMonth: string; contributedAt?: string; paymentMethod?: string }): Observable<CooperativeContributionEntry | undefined> {
     const membership = this.groupMemberships.find(m => m.id === membershipId && m.status === 'ACTIVE');
     if (!membership) {
       return of(undefined);
@@ -1246,7 +1246,7 @@ public createGroup(group: Omit<CooperativeLoanGroup, 'id'>): Observable<Cooperat
       memberId: membership.memberId,
       groupId: membership.groupId,
       contributionAmount: amount,
-      paymentMethod: 'BANK_TRANSFER',
+      paymentMethod: payload.paymentMethod || 'BANK_TRANSFER',
       contributionMonth,
       postedAt: contributedAt,
       postedBy: this.getCurrentAuditUser()

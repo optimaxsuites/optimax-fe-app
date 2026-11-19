@@ -42,9 +42,19 @@ export function payrollPeriodLabel(date: Date = new Date()): string {
   return `${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+const referenceCode = (loanCode: string | number | undefined) =>
+  String(loanCode ?? 'LOAN').replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || 'LOAN';
+
+/** True when `reference` is a payroll deduction reference for this loan in the month of `date`, whatever the installment. */
+export function isPayrollDeductionReferenceFor(reference: any, loanCode: string | number | undefined, date: Date): boolean {
+  const ref = String(reference ?? '');
+  const period = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}`;
+  return ref.startsWith(`PAYROLL-${referenceCode(loanCode)}-`) && ref.endsWith(`-${period}`);
+}
+
 /** A reference for a payroll deduction, e.g. PAYROLL-LN0042-I3-202611. */
 export function payrollDeductionReference(loanCode: string | number | undefined, installmentNo: number | undefined, date: Date = new Date()): string {
-  const code = String(loanCode ?? 'LOAN').replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || 'LOAN';
+  const code = referenceCode(loanCode);
   const period = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}`;
   return `PAYROLL-${code}-I${installmentNo || 0}-${period}`;
 }

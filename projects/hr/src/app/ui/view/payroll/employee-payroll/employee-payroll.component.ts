@@ -12,6 +12,7 @@ import { Employee, Payroll } from '../../../domain/payroll.dto';
 import { MailNotificationService } from '../../../service/mailNotification.service';
 import { MessageService } from 'primeng/api';
 import { RolesService } from '../../../service/roles.service';
+import { PayrollRepaymentPostingService, PostingResult } from '../../../service/payroll-repayment-posting.service';
 @Component({
   selector: 'app-employee-payroll',
   templateUrl: './employee-payroll.component.html',
@@ -20,6 +21,7 @@ import { RolesService } from '../../../service/roles.service';
 export class EmployeePayrollComponent {
 private readonly payrollLoanDeductionService = inject(PayrollLoanDeductionService);
 private readonly rolesService = inject(RolesService);
+private readonly repaymentPosting = inject(PayrollRepaymentPostingService);
 private readonly toastKey = 'tf';
 isLoadingPayroll = false;
 isApprovingPayroll = false;
@@ -183,6 +185,7 @@ private buildActionItems(): void {
     { label: `Pension Schedule (CSV)${scope}`, icon: 'pi pi-file', command: () => this.downloadStatutorySchedule('pension') },
     { label: `NHF Schedule (CSV)${scope}`, icon: 'pi pi-file', command: () => this.downloadStatutorySchedule('nhf') },
     { label: `Loan & Coop Deductions (CSV)${scope}`, icon: 'pi pi-wallet', command: () => this.downloadObligationsCsv() },
+    { label: `Record Loan & Coop Repayments${scope}`, icon: 'pi pi-check-circle', command: () => this.postLoanAndCoopRepayments() },
     { separator: true },
     {
       label: this.payrollInView?.id ? `Delete this run (${periodLabel(this.payrollInView.month, this.payrollInView.year)})` : 'Delete this run',
@@ -1553,7 +1556,115 @@ download(format: string) {
 
     /** True when the run took a different amount than the employee owes this month. */
     obligationMismatch(row: any): boolean {
+      // Once recorded, the loan shows this month as paid, so "owed" drops to zero: that isn't a mismatch.
+      if (this.repaymentsRecordedFor(row)) return false;
       return Math.abs((this.obligationsFor(row)?.total ?? 0) - this.runLoanDeduction(row)) > 0.5;
+    }
+
+    // ── Recording loan & cooperative repayments ────────────────────────────────
+    postingRepayments = false;
+    private static readonly POSTED_REPAYMENTS_KEY = 'payroll.repaymentsPostedRuns';
+
+    /** Employees whose repayments were recorded for each run, by run id (this browser; for display only). */
+    private postedRepayments(): Record<string, string[]> {
+      try { return JSON.parse(localStorage.getItem(EmployeePayrollComponent.POSTED_REPAYMENTS_KEY) || '{}') || {}; }
+      catch { return {}; }
+    }
+
+    repaymentsRecordedFor(row: any): boolean {
+      const runId = this.payrollInView?.id;
+      return runId != null && (this.postedRepayments()[String(runId)] || []).includes(this.rowEmployeeId(row));
+    }
+
+    /**
+     * Records the run's loan repayments and cooperative contributions against each loan and membership,
+     * so balances go down. Only for a fully approved run, only where the run took exactly what was owed,
+     * and never twice for the same loan and month (payroll-repayment-posting.service.ts).
+     */
+    postLoanAndCoopRepayments(): void {
+      const run = this.payrollInView;
+      if (!run?.employees?.length) {
+        this.messageService.add({ severity: 'warn', summary: 'No payroll run', detail: 'Generate a payroll run first.', key: this.toastKey });
+        return;
+      }
+      if (!this.isRunFullyApproved(run)) {
+        this.messageService.add({ severity: 'warn', summary: 'Not approved yet', detail: 'Repayments can be recorded once this payroll run is fully approved.', key: this.toastKey });
+        return;
+      }
+      if (this.obligationsMonthLabel !== periodLabel(run.month, run.year)) {
+        this.messageService.add({ severity: 'warn', summary: 'Still loading', detail: 'Loan and cooperative amounts for this run are still loading. Try again in a moment.', key: this.toastKey });
+        return;
+      }
+      if (this.postingRepayments) return;
+
+      const rows = this.inSelection(run.employees as any[])
+        .map(row => ({
+          employeeId: this.rowEmployeeId(row),
+          employeeName: `${row?.employee?.firstName ?? ''} ${row?.employee?.lastName ?? ''}`.trim(),
+          runAmount: this.runLoanDeduction(row),
+          obligations: this.obligationsFor(row),
+        }))
+        .filter(r => r.obligations?.items.some(i => i.status === 'DEDUCT' && i.thisMonth > 0));
+      if (!rows.length) {
+        this.messageService.add({ severity: 'info', summary: 'Nothing to record', detail: 'Nobody in this selection has a loan repayment or cooperative contribution this month.', key: this.toastKey });
+        return;
+      }
+      const period = periodLabel(run.month, run.year);
+      const total = rows.reduce((t, r) => t + (r.obligations?.total ?? 0), 0);
+      if (!window.confirm(
+        `Record ${period} loan repayments and cooperative contributions for ${rows.length} employee(s), ${formatNaira(total)} in total?\n\n` +
+        `Each is recorded against its loan or group as a payroll deduction. Employees whose run deduction doesn't match what they owe are skipped, ` +
+        `and anything already recorded for ${period} is not recorded again.`)) {
+        return;
+      }
+
+      this.postingRepayments = true;
+      this.messageService.add({ severity: 'info', summary: 'Recording repayments', detail: `Recording ${period} repayments for ${rows.length} employee(s)…`, key: this.toastKey });
+      this.repaymentPosting.postRun(rows, Number(run.month), Number(run.year)).pipe(
+        finalize(() => { this.postingRepayments = false; })
+      ).subscribe({
+        next: (results) => this.finishRepaymentPosting(run, period, results),
+        error: () => this.messageService.add({ severity: 'error', summary: 'Not recorded', detail: 'Recording the repayments failed. Nothing was marked as recorded; try again.', key: this.toastKey }),
+      });
+    }
+
+    private finishRepaymentPosting(run: any, period: string, results: PostingResult[]): void {
+      const count = (o: PostingResult['outcome']) => results.filter(r => r.outcome === o).length;
+      const recorded = count('RECORDED'), already = count('ALREADY_RECORDED');
+      const mismatched = count('SKIPPED_MISMATCH'), failed = count('FAILED');
+
+      // An employee counts as done when none of their items failed or were skipped.
+      const byEmployee = new Map<string, PostingResult[]>();
+      results.forEach(r => byEmployee.set(r.employeeId, [...(byEmployee.get(r.employeeId) || []), r]));
+      const doneIds = [...byEmployee.entries()]
+        .filter(([, rs]) => rs.every(r => r.outcome === 'RECORDED' || r.outcome === 'ALREADY_RECORDED'))
+        .map(([id]) => id);
+      const posted = this.postedRepayments();
+      posted[String(run.id)] = Array.from(new Set([...(posted[String(run.id)] || []), ...doneIds]));
+      localStorage.setItem(EmployeePayrollComponent.POSTED_REPAYMENTS_KEY, JSON.stringify(posted));
+
+      const parts = [`${recorded} recorded`];
+      if (already) parts.push(`${already} already recorded`);
+      if (mismatched) parts.push(`${mismatched} employee(s) skipped: run amount doesn't match`);
+      if (failed) parts.push(`${failed} failed`);
+      this.messageService.add({
+        severity: failed || mismatched ? 'warn' : 'success',
+        summary: `${period} repayments`,
+        detail: parts.join(', ') + (failed || mismatched ? '. A report of what needs attention has been downloaded.' : '.'),
+        key: this.toastKey, life: 10000,
+      });
+
+      if (failed || mismatched) {
+        const cell = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const lines = [['Staff ID', 'Employee', 'Type', 'Loan / Group', 'Amount (NGN)', 'Outcome', 'Note']];
+        results.filter(r => r.outcome === 'FAILED' || r.outcome === 'SKIPPED_MISMATCH').forEach(r => lines.push([
+          r.employeeId, r.employeeName, r.kind === 'ALL' ? 'All loans & cooperatives' : OBLIGATION_KIND_LABEL[r.kind],
+          r.reference, r.amount.toFixed(2), r.outcome === 'FAILED' ? 'Failed' : 'Skipped', r.note,
+        ]));
+        this.downloadCSV(lines.map(l => l.map(cell).join(',')).join('\r\n'), `Repayments_needing_attention_${period.replace(/\s+/g, '_')}.csv`);
+      }
+
+      this.loadObligations(run.month, run.year);
     }
 
     get obligationMismatchCount(): number {
@@ -1563,6 +1674,7 @@ download(format: string) {
     loansAndCoopLabel(row: any): string {
       const owed = this.obligationsFor(row)?.total ?? 0;
       const inRun = this.runLoanDeduction(row);
+      if (this.repaymentsRecordedFor(row)) return `${this.formatCurrency(inRun)} ✓ recorded`;
       if (!owed && !inRun) return '—';
       return this.obligationMismatch(row)
         ? `${this.formatCurrency(owed)} ⚠ run has ${this.formatCurrency(inRun)}`

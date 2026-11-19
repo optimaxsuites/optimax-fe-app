@@ -25,6 +25,14 @@ export type ObligationStatus = 'DEDUCT' | 'NOT_STARTED' | 'REPAID' | 'TERM_ENDED
 
 export interface PayrollObligation {
   kind: ObligationKind;
+  /** The loan's id (loans) or the group membership's id (contributions), for recording the repayment. */
+  sourceId?: number;
+  /** Cooperative member id, for contributions. */
+  memberId?: number;
+  /** Cooperative group id. */
+  groupId?: number;
+  /** Loans with a schedule: the installment due in the payroll month. */
+  installmentNo?: number;
   /** Loan code, or the cooperative group's name for a contribution. */
   reference: string;
   /** Cooperative group the loan or contribution belongs to. */
@@ -93,7 +101,7 @@ function loanObligation(loan: any, kind: ObligationKind, payrollMonth: number, g
   const firstDue = schedule.map(s => s?.dueDate).filter(Boolean).sort()[0];
   const startsOn = isoDay(loan.repaymentStartDate ?? firstDue ?? loan.nextPaymentDueDate);
   const base = {
-    kind, reference: String(loan.loanCode || `#${loan.id}`), groupName,
+    kind, sourceId: Number(loan.id) || undefined, reference: String(loan.loanCode || `#${loan.id}`), groupName,
     totalRepayable: money(totalRepayable), outstanding: money(outstanding), monthlyAmount: money(monthlyAmount), startsOn,
   };
 
@@ -103,10 +111,12 @@ function loanObligation(loan: any, kind: ObligationKind, payrollMonth: number, g
   if (start !== null && payrollMonth < start) return { ...base, thisMonth: 0, status: 'NOT_STARTED' };
 
   let thisMonth: number;
+  let installmentNo: number | undefined;
   if (schedule.length) {
-    thisMonth = schedule
-      .filter(s => monthIndex(s?.dueDate) === payrollMonth && String(s?.status || '').toUpperCase() !== 'PAID')
-      .reduce((sum, s) => sum + Math.max(0, num(s.totalAmount) - num(s.paidAmount)), 0);
+    const dueNow = schedule
+      .filter(s => monthIndex(s?.dueDate) === payrollMonth && String(s?.status || '').toUpperCase() !== 'PAID');
+    installmentNo = num(dueNow[0]?.installmentNo ?? dueNow[0]?.installmentNumber) || undefined;
+    thisMonth = dueNow.reduce((sum, s) => sum + Math.max(0, num(s.totalAmount) - num(s.paidAmount)), 0);
     const lastDue = Math.max(...schedule.map(s => monthIndex(s?.dueDate) ?? -Infinity));
     if (thisMonth <= 0 && payrollMonth > lastDue) return { ...base, thisMonth: 0, status: 'TERM_ENDED' };
   } else {
@@ -116,7 +126,7 @@ function loanObligation(loan: any, kind: ObligationKind, payrollMonth: number, g
     thisMonth = monthlyAmount;
   }
   thisMonth = money(Math.min(thisMonth, outstanding));
-  return { ...base, thisMonth, status: thisMonth > 0 ? 'DEDUCT' : 'REPAID' };
+  return { ...base, installmentNo, thisMonth, status: thisMonth > 0 ? 'DEDUCT' : 'REPAID' };
 }
 
 /**
@@ -171,6 +181,9 @@ export function computePayrollObligations(sources: ObligationSources, month: num
     const started = start === null || payrollMonth >= start;
     add(employeeIdByMember.get(String(membership.memberId ?? membership.cooperativeMemberId)), {
       kind: 'COOPERATIVE_CONTRIBUTION',
+      sourceId: Number(membership.id) || undefined,
+      memberId: Number(membership.memberId ?? membership.cooperativeMemberId) || undefined,
+      groupId: Number(groupId) || undefined,
       reference: group?.name || `Group #${groupId}`,
       groupName: group?.name,
       monthlyAmount,
