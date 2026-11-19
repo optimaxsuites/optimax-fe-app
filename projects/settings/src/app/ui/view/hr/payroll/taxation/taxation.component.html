@@ -119,7 +119,7 @@
         <div>
           <label class="block  font-medium text-gray-500 uppercase mb-1">Contribution Base</label>
           <!-- <input type="text" formControlName="base" placeholder="e.g. Basic, Housing, Transport" class="block w-full rounded-md border-gray-300 sm:text-sm"> -->
-            <ng-select [multiple]="true" formControlName="base" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
+            <ng-select [multiple]="true" formControlName="base" [compareWith]="compareById" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
             <ng-option *ngFor="let type of allowanceTypes" [value]="type">{{ type.name }}</ng-option>
           </ng-select>
         </div>
@@ -140,7 +140,7 @@
         <div>
           <label class="block  font-medium text-gray-500 uppercase mb-1">Contribution Base</label>
           <!-- <input type="text" formControlName="base" class="block w-full rounded-md border-gray-300 sm:text-sm"> -->
-          <ng-select [multiple]="true" formControlName="base" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
+          <ng-select [multiple]="true" formControlName="base" [compareWith]="compareById" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
             <ng-option *ngFor="let type of allowanceTypes" [value]="type">{{ type.name }}</ng-option>
           </ng-select>
         </div>

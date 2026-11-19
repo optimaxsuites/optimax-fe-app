@@ -39,7 +39,7 @@ export class LeaveApiService {
 
   getDepartments(): Observable<any> {
     return this.http
-      .get<any>(`${this.baseUrl}/x/api/v2/hr/departments`)
+      .get<any>(`${this.baseUrl}/x/api/v2/hr/departments?page=1&size=500`)
       .pipe(catchError(this.handleError));
   }
 
@@ -47,7 +47,7 @@ export class LeaveApiService {
 
   getLevels(): Observable<any> {
     return this.http
-      .get<any>(`${this.baseUrl}/x/api/v2/hr/levels`)
+      .get<any>(`${this.baseUrl}/x/api/v2/hr/levels?page=1&size=500`)
       .pipe(catchError(this.handleError));
   }
 
@@ -100,7 +100,7 @@ export class LeaveApiService {
 
   getLeaveAllocations(): Observable<any> {
     return this.http
-      .get<any>(`${this.baseUrl}/x/api/v2/hr/leaveAllocations`)
+      .get<any>(`${this.baseUrl}/x/api/v2/hr/leaveAllocations?page=1&size=1000`)
       .pipe(catchError(this.handleError));
   }
 
@@ -432,9 +432,11 @@ export class LeaveApiService {
     // If it's an array: [year, month, day, hour, min, sec, nano]
     if (Array.isArray(dateArray) && dateArray.length >= 3) {
       const [year, month, day, hour = 0, min = 0, sec = 0] = dateArray;
-      // Month in Date is 0-indexed, backend sends 1-indexed
-      const date = new Date(year, month - 1, day, hour, min, sec);
-      return date.toISOString();
+      // Keep the server's wall-clock time as a local ISO string (no 'Z'). toISOString() shifted it to
+      // UTC, so "2026-11-25 00:00" became "2026-11-24T23:00:00Z": .split('T')[0] showed the previous day,
+      // and approve/reject sent that UTC value back, moving the stored dates an hour earlier each time.
+      const p = (n: number) => String(n ?? 0).padStart(2, '0');
+      return `${year}-${p(month)}-${p(day)}T${p(hour)}:${p(min)}:${p(sec)}`;
     }
 
     return '';

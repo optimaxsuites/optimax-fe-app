@@ -83,7 +83,11 @@ export class BankTellerMappingComponent implements OnInit {
   }
 
   saveTemplate(): void {
+    if (this.template.columns.some(c => !c.header?.trim())) {
+      alert('Every column needs a header before the template can be saved.');
+      return;
+    }
     this.templateService.saveTemplate(this.template);
-    console.log('Template saved to local storage');
+    alert('Bank template saved. It is stored in this browser, so set it up on each computer used to download bank files.');
   }
 }

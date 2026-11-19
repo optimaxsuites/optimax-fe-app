@@ -32,6 +32,9 @@ export class EmployeeService {
   // Writes make the cached list stale, so the next getAllEmployee() call reloads it.
   private invalidateEmployeesCache = () => { this.employeesLoaded = false; };
 
+  /** For services that write employee records without going through this service. */
+  markEmployeesStale(): void { this.invalidateEmployeesCache(); }
+
   addEmployee(data: any): Observable<any>{
     return this.http
         .post<any>(

@@ -39,6 +39,8 @@ export class GeneralComponent implements OnInit {
 
   salaryInputMode: 'monthly' | 'yearly' = 'monthly';
   private recordId: number | null = null;
+  /** The full record as loaded, so saving keeps fields this form doesn't show (HR's deduction toggles, allowance defaults). */
+  private record: any = {};
 
   constructor(private fb: FormBuilder, private payrollService: PayrollService) {}
 
@@ -46,11 +48,23 @@ export class GeneralComponent implements OnInit {
     this.loading = true;
     this.initializeForm({});
 
-    this.payrollService.getGeneralSettingsByID().subscribe({
+    // Same lookup as HR's own payroll settings panel: record id 1, else the oldest one. Reading only /1
+    // made this screen create a second record whenever id 1 was missing, so the two screens drifted apart.
+    this.payrollService.getGeneralSettings(1, 50).subscribe({
       next: (res) => {
-        const settings = res || {};
+        const list: any[] = Array.isArray(res) ? res : (res?.content ?? (res && typeof res === 'object' ? [res] : []));
+        const settings = list.find(r => Number(r?.id) === 1)
+          ?? [...list].sort((a, b) => (Number(a?.id) || 0) - (Number(b?.id) || 0))[0]
+          ?? {};
+        this.record = settings;
         this.recordId = settings.id ?? null;
-        this.form.patchValue(settings);
+        // HR's panel stores the same values as payDay / lockDay / workingDaysPerMonth.
+        this.form.patchValue({
+          ...settings,
+          paymentDay: settings.paymentDay ?? settings.payDay ?? this.form.value.paymentDay,
+          cutoffDay: settings.cutoffDay ?? settings.lockDay ?? this.form.value.cutoffDay,
+          workingDaysPerPeriod: settings.workingDaysPerPeriod ?? settings.workingDaysPerMonth ?? this.form.value.workingDaysPerPeriod,
+        });
         this.salaryInputMode = (settings.salaryInputMode as 'monthly' | 'yearly') || 'monthly';
         this.loading = false;
       },
@@ -81,7 +95,17 @@ export class GeneralComponent implements OnInit {
   save(): void {
     if (this.form.invalid) return;
 
-    const payload = { ...this.form.value, salaryInputMode: this.salaryInputMode };
+    const v = this.form.value;
+    const payload = {
+      ...(this.record || {}),
+      ...v,
+      id: this.recordId ?? v.id ?? null,
+      salaryInputMode: this.salaryInputMode,
+      // Keep HR's field names in step so both settings screens show the same pay cycle.
+      payDay: v.paymentDay,
+      lockDay: v.cutoffDay,
+      workingDaysPerMonth: v.workingDaysPerPeriod,
+    };
     this.saving = true;
     this.saved = false;
 
@@ -92,6 +116,7 @@ export class GeneralComponent implements OnInit {
     request$.subscribe({
       next: (res) => {
         this.recordId = res?.id ?? this.recordId;
+        this.record = res && typeof res === 'object' ? res : payload;
         this.saving = false;
         this.saved = true;
         setTimeout(() => this.saved = false, 3000);

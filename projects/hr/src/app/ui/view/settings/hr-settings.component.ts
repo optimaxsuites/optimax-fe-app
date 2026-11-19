@@ -254,9 +254,10 @@ export class HrSettingsComponent implements OnInit {
   }
 
   private applyPayrollSettings(s: any): void {
-    this.payrollConfig.payDay = s.payDay ?? s.payday ?? 25;
-    this.payrollConfig.lockDay = s.lockDay ?? s.lockdate ?? 20;
-    this.payrollConfig.workingDaysPerMonth = s.workingDaysPerMonth ?? 22;
+    // Settings › HR › Payroll › General stores the same values as paymentDay / cutoffDay / workingDaysPerPeriod.
+    this.payrollConfig.payDay = s.payDay ?? s.payday ?? s.paymentDay ?? 25;
+    this.payrollConfig.lockDay = s.lockDay ?? s.lockdate ?? s.cutoffDay ?? 20;
+    this.payrollConfig.workingDaysPerMonth = s.workingDaysPerMonth ?? s.workingDaysPerPeriod ?? 22;
     const toggles = this.parseObject(s.deductions);
     if (toggles) {
       for (const key of Object.keys(this.deductionToggles)) {
@@ -292,6 +293,10 @@ export class HrSettingsComponent implements OnInit {
       payDay: this.payrollConfig.payDay,
       lockDay: this.payrollConfig.lockDay,
       workingDaysPerMonth: this.payrollConfig.workingDaysPerMonth,
+      // Same values under the names the Settings payroll screen reads and writes.
+      paymentDay: this.payrollConfig.payDay,
+      cutoffDay: this.payrollConfig.lockDay,
+      workingDaysPerPeriod: this.payrollConfig.workingDaysPerMonth,
       deductions: { ...this.deductionToggles },
       allowanceDefaults: { ...this.allowanceDefaults },
     };

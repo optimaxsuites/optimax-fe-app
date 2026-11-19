@@ -77,6 +77,11 @@ export class AuthInterceptor implements HttpInterceptor {
           if (request.url.includes('/attendanceRecords') || request.url.includes('/attendance')) {
             return throwError(() => error);
           }
+          // Never turn a rejected write into a fake 200: screens showed "saved successfully" while
+          // nothing was stored. Only reads keep the empty-list fallback.
+          if (request.method !== 'GET') {
+            return throwError(() => error);
+          }
           return of(new HttpResponse({ status: 200, body: { content: [] } }));
         }
 

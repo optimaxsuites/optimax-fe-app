@@ -1165,12 +1165,13 @@ private buildEmployeeFullName(employee: any): string {
     'Net Payable'
   ];
 
-  const safe = (val: any) => `"${val}"`;
+  const safe = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
   const rows = data.map(emp => [
-      emp.id,
+      // The column is the employee's id; emp.id is the payroll row's own id.
+      emp.employee?.id ?? emp.employeeId ?? emp.id,
       safe(`${emp.employee?.firstName ?? ''} ${emp.employee?.lastName ?? ''}`.trim()),
-      emp.employee?.accountNumber ?? '',
-      emp.employee?.bankName ?? '',
+      safe(emp.employee?.accountNumber ?? ''),
+      safe(emp.employee?.bankName ?? ''),
       emp.daysWorked ?? 0,
       safe(this.formatCurrency(emp.basePay)),
       safe(this.formatCurrency(emp.overtimePay)),
@@ -1357,7 +1358,7 @@ download(format: string) {
         }
         const template = this.payrollService.getTemplate();
         if (!template?.columns?.length) {
-          this.messageService.add({ severity: 'warn', summary: 'No bank template', detail: 'Set up a bank export template under Payroll Disbursement first.', key: this.toastKey });
+          this.messageService.add({ severity: 'warn', summary: 'No bank template', detail: 'Set up a bank export template under Settings › HR › Payroll › Bank Template Mapping first (it is saved in this browser).', key: this.toastKey });
           return;
         }
         const scoped = this.selectedEmployees.length ? this.selectedEmployees : this.filteredEmployeePayroll;

@@ -67,18 +67,13 @@ export class LeaveStrctureComponent {
   async ngOnInit() {
     
     this.levelService.getAllLevels().subscribe(data => {
-      this.levels = data;
+      this.levels = Array.isArray(data) ? data : ((data as any)?.content ?? []);
       this.loadLeaveData();
     });
 
-    this.leaveService.getAllLeave().subscribe({
-      next: data => {
-        this.leaveStructure = Array.isArray(data) ? data : [];
-        this.mapLeaveByLevel(this.leaveStructure);
-      },
-      error: (error) => console.error('Error fetching leaves', error)
-    })
-   
+    // Allocations come from getLeaveByLevel (loadLeaveData). /leaves holds employee leave *balances*, which
+    // carry no level, so mapping them by level replaced every level's allocations with an empty list
+    // whenever that call finished last.
 
     this.leaveService.getAllLeaveType().subscribe({
       next: (data) => this.leaves = data,
@@ -163,7 +158,19 @@ export class LeaveStrctureComponent {
     });
 
     forkJoin(requests).subscribe({
-      next: () => {
+      next: (results: any[]) => {
+        const failed = results.filter((r) => r && typeof r === 'object' && 'error' in r).length;
+        if (failed > 0) {
+          this.messageService.add({
+            severity: failed === results.length ? 'error' : 'warn',
+            summary: failed === results.length ? 'Error' : 'Partly saved',
+            detail: `${failed} of ${results.length} leave allocation(s) could not be saved.`,
+            key: 'tl',
+            life: 5000,
+          });
+          this.loadLeaveData();
+          return;
+        }
         this.messageService.add({
           severity: 'success',
           summary: 'Success',

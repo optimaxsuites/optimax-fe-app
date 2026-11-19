@@ -63,7 +63,7 @@ export class LevelComponent {
   ngOnInit() {
     this.loading = true
     this.levelService.getAllLevels().subscribe(levels => {
-      this.levelStructure = this.sortByPosition(levels);
+      this.levelStructure = this.sortByPosition(Array.isArray(levels) ? levels : ((levels as any)?.content ?? []));
       this.loading = false
    });
 
@@ -125,7 +125,7 @@ export class LevelComponent {
       if (!pa && !pb) return 0;
       if (!pa) return 1;
       if (!pb) return -1;
-      return pa.localeCompare(pb);
+      return pa.localeCompare(pb, undefined, { numeric: true }); // "Level 2" before "Level 10"
     });
   }
 

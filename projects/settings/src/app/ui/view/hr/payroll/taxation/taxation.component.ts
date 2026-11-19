@@ -32,12 +32,12 @@ export class TaxationComponent implements OnInit {
     this.payrollService.getTaxConfigById().subscribe({
       next: res => {
         this.loading = false;
-      const initial = this.mapBackendToForm(res);
+        const data = res || {};
+        this.form.patchValue(this.stripUndefined(this.mapBackendToForm(data)), { emitEvent: false });
 
-      this.form.patchValue(initial);
-
-      // For bands (FormArray)
-      this.setBands(res.taxBands);
+        // For bands (FormArray)
+        this.setBands(data.taxBands);
+        this.applySectionStates();
       },
       error: err => {   
         this.loading = false;
@@ -54,6 +54,7 @@ export class TaxationComponent implements OnInit {
    
 
     this.setupToggleListeners();
+    this.applySectionStates();
   }
 
   initializeForm(initial: any) {
@@ -61,10 +62,12 @@ export class TaxationComponent implements OnInit {
 
       // PAYE
       paye: this.fb.group({
+        id: [initial.paye?.id ?? null],
         enabled: [initial.paye?.enabled ?? true],
         annualization: [initial.paye?.annualization ?? true],
-        bonusTaxMethod: [initial.paye?.bonusTaxMethod ?? 'Standard'],
+        bonusTaxMethod: [initial.paye?.bonusTaxMethod ?? 'STANDARD'],
         reliefs: this.fb.group({
+          id: [initial.paye?.reliefs?.id ?? null],
           enableCRA: [initial.paye?.reliefs?.enableCRA ?? false],
           fixedAmount: [initial.paye?.reliefs?.fixedAmount ?? 200000],
           percentOfIncome: [initial.paye?.reliefs?.percentOfIncome ?? 20],
@@ -80,6 +83,7 @@ export class TaxationComponent implements OnInit {
 
       // Pension
       pension: this.fb.group({
+        id: [initial.pension?.id ?? null],
         enabled: [initial.pension?.enabled ?? false],
         employeeRate: [initial.pension?.employeeRate ?? 8, Validators.required],
         employerRate: [initial.pension?.employerRate ?? 10, Validators.required],
@@ -88,6 +92,7 @@ export class TaxationComponent implements OnInit {
 
       // NHF
       nhf: this.fb.group({
+        id: [initial.nhf?.id ?? null],
         enabled: [initial.nhf?.enabled ?? false],
         employeeRate: [initial.nhf?.employeeRate ?? 2.5, Validators.required],
         base: [initial.nhf?.base ?? [], Validators.required]
@@ -95,6 +100,7 @@ export class TaxationComponent implements OnInit {
 
       // Health Insurance
       health: this.fb.group({
+        id: [initial.health?.id ?? null],
         enabled: [initial.health?.enabled ?? false],
         employeeRate: [initial.health?.employeeRate ?? 0],
         employerRate: [initial.health?.employerRate ?? 0],
@@ -103,6 +109,7 @@ export class TaxationComponent implements OnInit {
 
       // Employer-only statutory
       employerContributions: this.fb.group({
+        id: [initial.employerContributions?.id ?? null],
         nsitfRate: [initial.employerContributions?.nsitfRate ?? 1],
         itfRate: [initial.employerContributions?.itfRate ?? 1]
       })
@@ -115,7 +122,9 @@ export class TaxationComponent implements OnInit {
     return this.form.get('paye.bands') as FormArray;
   }
 
-  setBands(bands: any[]): void {
+  setBands(bands: any[] | null | undefined): void {
+  // Keep the default empty band when the server has none, so the form still has a row to fill in.
+  if (!Array.isArray(bands) || bands.length === 0) return;
 
   const arr = this.form.get('paye.bands') as FormArray;
 
@@ -167,9 +176,10 @@ mapBackendToForm(data: any) {
 
     health: {
       id: data.healthInsuranceConfig?.id,
-      enabled: data.healthInsuranceConfig.enabled,
+      enabled: data.healthInsuranceConfig?.enabled,
       employeeRate: data.healthInsuranceConfig?.employeeRate,
-      employerRate: data.healthInsuranceConfig?.employerRate
+      employerRate: data.healthInsuranceConfig?.employerRate,
+      type: data.healthInsuranceConfig?.type
     },
 
     employerContributions: {
@@ -183,8 +193,24 @@ mapBackendToForm(data: any) {
 
 }
 
+  /** Drops keys the server left out, so patchValue keeps the form defaults instead of blanking them. */
+  private stripUndefined(obj: any): any {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
+    const out: any = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined) continue;
+      out[k] = this.stripUndefined(v);
+    }
+    return out;
+  }
+
+  /** ng-select compares option objects by reference; saved bases come back as new objects, so match on id. */
+  compareById = (a: any, b: any): boolean =>
+    a === b || (a?.id != null && b?.id != null && a.id === b.id);
+
   createBand(data?: any): FormGroup {
     return this.fb.group({
+      id: [data?.id ?? null],
       min: [data?.min ?? 0, Validators.required],
       max: [data?.max ?? 0, Validators.required],
       rate: [data?.rate ?? 0, Validators.required]
@@ -292,9 +318,15 @@ mapBackendToForm(data: any) {
 // }
 
 save(): void {
-  if (this.form.invalid) return;
+  this.applySectionStates();
+  if (this.form.invalid) {
+    this.form.markAllAsTouched();
+    alert('Some required fields are missing. Check the rates and contribution bases of every enabled section.');
+    return;
+  }
 
-  const f = this.form.value;
+  // getRawValue keeps the ids and values of sections that are switched off.
+  const f = this.form.getRawValue();
 
   const payload = {
 
@@ -343,7 +375,6 @@ save(): void {
       enabled: f.health.enabled,
       employeeRate: f.health.employeeRate,
       employerRate: f.health.employerRate,
-      contributionBase: f.health.base,
       type: f.health.type
     },
 
@@ -358,10 +389,43 @@ save(): void {
 
   this.payrollService.postTaxConfig(payload)
     .subscribe({
-      next: () => alert('Statutory settings saved successfully'),
-      error: err => console.error('Save failed', err)
+      next: (saved: any) => {
+        // Keep the ids the server assigned so the next save updates these rows instead of adding new ones.
+        if (saved && typeof saved === 'object') {
+          this.form.patchValue(this.stripUndefined(this.mapBackendToForm(saved)), { emitEvent: false });
+          this.setBands(saved.taxBands);
+          this.applySectionStates();
+        }
+        alert('Statutory settings saved successfully');
+      },
+      error: err => {
+        console.error('Save failed', err);
+        alert(`Statutory settings were not saved: ${err?.error?.message || err?.message || 'the server refused the change'}.`);
+      }
     });
 }
+
+  /**
+   * Fields of a switched-off section are hidden in the template but still carried Validators.required,
+   * which left the whole form invalid and made Save do nothing. Disable them while the section is off.
+   */
+  private applySectionStates(): void {
+    const sections: Array<[string, string]> = [
+      ['pension', 'pension.enabled'],
+      ['nhf', 'nhf.enabled'],
+      ['health', 'health.enabled'],
+    ];
+    for (const [group, flag] of sections) {
+      const on = !!this.form.get(flag)?.value;
+      const g = this.form.get(group) as FormGroup;
+      Object.keys(g.controls).forEach(name => {
+        if (name === 'enabled' || name === 'id') return;
+        const c = g.get(name)!;
+        if (on && c.disabled) c.enable({ emitEvent: false });
+        if (!on && c.enabled) c.disable({ emitEvent: false });
+      });
+    }
+  }
 
   private setupToggleListeners() {
     // PAYE Toggle
@@ -369,7 +433,7 @@ save(): void {
       if (!enabled) {
         this.form.get('paye')?.patchValue({
           annualization: false,
-          bonusTaxMethod: 'Standard',
+          bonusTaxMethod: 'STANDARD',
           reliefs: { enableCRA: false }
         }, { emitEvent: false });
       }
@@ -389,6 +453,7 @@ save(): void {
 
     // Pension Toggle
     this.form.get('pension.enabled')?.valueChanges.subscribe(enabled => {
+      setTimeout(() => this.applySectionStates());
       if (!enabled) {
         this.form.get('pension')?.patchValue({
           employeeRate: null,
@@ -400,6 +465,7 @@ save(): void {
 
     // NHF Toggle
     this.form.get('nhf.enabled')?.valueChanges.subscribe(enabled => {
+      setTimeout(() => this.applySectionStates());
       if (!enabled) {
         this.form.get('nhf')?.patchValue({
           employeeRate: null,
@@ -410,6 +476,7 @@ save(): void {
 
     // Health Toggle
     this.form.get('health.enabled')?.valueChanges.subscribe(enabled => {
+      setTimeout(() => this.applySectionStates());
       if (!enabled) {
         this.form.get('health')?.patchValue({
           employeeRate: null,

@@ -581,6 +581,29 @@ export class LeavePolicyComponent implements OnInit {
         );
       });
 
+      // Employees with no balance yet for a leave type their level is allocated (e.g. hired after the
+      // leave type was created) were skipped above, so their leave requests could never be approved.
+      const hasBalance = new Set(
+        this.leaveBalances.map((b) => `${b.employee?.id ?? b.employee ?? b.employeeId}-${b.leaveTypeId}`),
+      );
+      this.employees.forEach((employee) => {
+        const levelId = employee.level?.id;
+        if (!levelId) return;
+        this.leaveTypes.forEach((leaveType) => {
+          const allocated = this.allocationMatrix.get(`${levelId}-${leaveType.id}`);
+          if (!allocated || allocated <= 0) return;
+          if (hasBalance.has(`${employee.id}-${leaveType.id}`)) return;
+          balanceUpdateRequests.push(
+            this.apiService
+              .createLeaveBalance({ employeeId: employee.id, leaveTypeId: leaveType.id, balance: allocated, usedDays: 0 })
+              .pipe(catchError((err) => {
+                console.error(`❌ Failed to create balance for Employee ${employee.id}:`, err);
+                return of(null);
+              })),
+          );
+        });
+      });
+
       console.log(`📝 Prepared ${balanceUpdateRequests.length} balance updates`);
 
       if (balanceUpdateRequests.length > 0) {
