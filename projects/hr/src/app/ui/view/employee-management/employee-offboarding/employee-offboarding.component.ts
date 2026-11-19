@@ -3,6 +3,7 @@ import { MessageService } from 'primeng/api';
 import { finalize, map, Observable, of, switchMap, tap } from 'rxjs';
 import { NavigationLinksService } from '../../../shared-component/service/navigation-links/navigation-links.service';
 import { EmployeeService } from '../../../service/employee.service';
+import { FinalPayLoanDeductionService } from '../../../service/final-pay-loan-deduction.service';
 import { SelectedEmployeeStore } from '../selected-employee.store';
 
 export type OffboardingStage =
@@ -193,6 +194,7 @@ export class EmployeeOffboardingComponent implements OnInit {
     private employeeService: EmployeeService,
     private messageService: MessageService,
     private selectedEmployee: SelectedEmployeeStore,
+    private finalPay: FinalPayLoanDeductionService,
   ) {}
 
   ngOnInit(): void {
@@ -301,6 +303,7 @@ export class EmployeeOffboardingComponent implements OnInit {
       next: () => {
         this.showConfirmComplete = false;
         this.messageService.add({ severity: 'success', summary: 'Offboarding complete', detail: `Employee status set to ${status}.`, key: 'tl', life: 4000 });
+        this.addFinalPayLoanDeductions(id);
       },
       error: (err) => {
         const statusChanged = this.employeeInView?.employeeStatus === status;
@@ -316,6 +319,32 @@ export class EmployeeOffboardingComponent implements OnInit {
           life: 6000,
         });
       },
+    });
+  }
+
+  /**
+   * Puts what the employee still owes on loans into their final pay as ad-hoc deductions, in the month
+   * of their last working day (final-pay-loan-deduction.service.ts), and says what was added.
+   */
+  private addFinalPayLoanDeductions(employeeId: number): void {
+    const userId = Number(sessionStorage.getItem('userid') || localStorage.getItem('userid')) || null;
+    this.finalPay.addFinalPayDeductions(employeeId, this.ob.lastWorkingDay, userId).subscribe({
+      next: (r) => {
+        const naira = (v: number) => `₦${v.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
+        const period = `${r.month}/${r.year}`;
+        const total = r.added.reduce((t, a) => t + a.amount, 0);
+        if (r.blockedReason) {
+          this.messageService.add({ severity: 'warn', summary: 'Outstanding loans not deducted', detail: `${r.blockedReason}${r.uncovered ? ` ${naira(r.uncovered)} is still owed: recover it another way.` : ''}`, key: 'tl', life: 12000 });
+          return;
+        }
+        if (r.added.length) {
+          this.messageService.add({ severity: 'info', summary: 'Final pay loan deduction added', detail: `${naira(total)} outstanding loan balance (${r.added.map(a => a.reference).join(', ')}) will come out of the ${period} payroll. Regenerate that month's payroll if it was already generated.`, key: 'tl', life: 12000 });
+        }
+        if (r.uncovered > 0) {
+          this.messageService.add({ severity: 'warn', summary: 'Final pay can\'t cover the loans', detail: `${naira(r.uncovered)} of outstanding loans is more than the final pay can cover: recover it another way.`, key: 'tl', life: 12000 });
+        }
+      },
+      error: () => this.messageService.add({ severity: 'warn', summary: 'Outstanding loans not checked', detail: 'Couldn\'t check this employee\'s loans for final pay. Add any outstanding balance as an ad-hoc deduction.', key: 'tl', life: 10000 }),
     });
   }
 

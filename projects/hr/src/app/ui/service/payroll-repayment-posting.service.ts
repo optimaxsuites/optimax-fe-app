@@ -22,7 +22,7 @@ import { AdvancePaymentRecordService } from './loan/loan-payment-record.service'
 import { CooperativeService } from './loan/cooperative-loan/cooperative.service';
 import { CooperativeLoanApiService } from './loan/cooperative-loan/cooperative-loan-api.service';
 import { EmployeeObligations, PayrollObligation } from './payroll-obligations';
-import { isPayrollDeductionReferenceFor, payrollDeductionReference } from '../view/loan-management/repayment-methods';
+import { isPayrollDeductionReferenceFor, payrollDeductionReference, payrollFinalDeductionReference } from '../view/loan-management/repayment-methods';
 
 export type PostingOutcome = 'RECORDED' | 'ALREADY_RECORDED' | 'SKIPPED_MISMATCH' | 'FAILED';
 
@@ -42,6 +42,17 @@ export interface PostingRow {
   /** deductions.advances + deductions.cooperatives on the run row. */
   runAmount: number;
   obligations?: EmployeeObligations;
+  /** A leaver's outstanding loan balances taken from final pay (final-pay-loan-deduction.service.ts). */
+  finalPay?: FinalPayPosting[];
+}
+
+export interface FinalPayPosting {
+  kind: 'ADVANCE_LOAN' | 'COOPERATIVE_LOAN';
+  loanId: number;
+  reference: string;
+  amount: number;
+  /** The ad-hoc deduction is in this run (applied, or listed on the row's deductions). */
+  inRun: boolean;
 }
 
 const MISMATCH_TOLERANCE = 0.5;
@@ -65,7 +76,16 @@ export class PayrollRepaymentPostingService {
     const results: PostingResult[] = [];
     const tasks: Array<{ row: PostingRow; item: PayrollObligation }> = [];
 
+    const finalTasks: Array<{ row: PostingRow; fp: FinalPayPosting }> = [];
     for (const row of rows) {
+      for (const fp of row.finalPay || []) {
+        if (fp.inRun) finalTasks.push({ row, fp });
+        else results.push({
+          employeeId: row.employeeId, employeeName: row.employeeName, kind: fp.kind, reference: fp.reference,
+          amount: fp.amount, outcome: 'SKIPPED_MISMATCH',
+          note: 'Final-pay loan deduction is not in this run yet: regenerate the month before approving.',
+        });
+      }
       const items = (row.obligations?.items || []).filter(i => i.status === 'DEDUCT' && i.thisMonth > 0);
       if (!items.length) continue;
       const owed = row.obligations?.total ?? 0;
@@ -80,7 +100,7 @@ export class PayrollRepaymentPostingService {
       items.forEach(item => tasks.push({ row, item }));
     }
 
-    if (!tasks.length) return of(results);
+    if (!tasks.length && !finalTasks.length) return of(results);
 
     // Existing contributions, to skip months already posted. If they can't be read, contributions are
     // not posted at all rather than risking a second posting.
@@ -93,11 +113,53 @@ export class PayrollRepaymentPostingService {
       : of([]);
 
     return existingContributions$.pipe(
-      switchMap(existingContributions => from(tasks).pipe(
-        concatMap(({ row, item }) => this.postOne(row, item, paidDate, paidAt, monthKey, existingContributions)),
+      switchMap(existingContributions => from([
+        ...tasks.map(t => () => this.postOne(t.row, t.item, paidDate, paidAt, monthKey, existingContributions)),
+        // Final-pay balances after the month's regular repayments, so those apply to the installment first.
+        ...finalTasks.map(t => () => this.postFinalPay(t.row, t.fp, paidDate, paidAt, monthKey)),
+      ]).pipe(
+        concatMap(run => run()),
         toArray(),
       )),
       map(posted => [...results, ...posted]),
+    );
+  }
+
+  /** Records a leaver's outstanding loan balance that the run took from final pay. */
+  private postFinalPay(row: PostingRow, fp: FinalPayPosting, paidDate: Date, paidAt: string, monthKey: string): Observable<PostingResult> {
+    const done = (outcome: PostingOutcome, note = ''): PostingResult => ({
+      employeeId: row.employeeId, employeeName: row.employeeName, kind: fp.kind, reference: fp.reference, amount: fp.amount, outcome, note,
+    });
+    const failed = (err: any, what: string) => of(done('FAILED', `${what}: ${err?.error?.message || err?.message || 'request failed'}`));
+    const reference = payrollFinalDeductionReference(fp.reference, paidDate);
+
+    if (fp.kind === 'ADVANCE_LOAN') {
+      return this.advancePayments.getPaymentRecordsByLoanId(fp.loanId).pipe(
+        switchMap(records => (records || []).some(r => r?.paymentReference === reference)
+          ? of(done('ALREADY_RECORDED', 'Final-pay repayment already recorded.'))
+          : this.advancePayments.createPaymentRecord({
+              loanId: fp.loanId, paymentType: 'PRINCIPAL_REPAYMENT', installmentNumber: 0, amount: fp.amount,
+              paymentMethod: 'PAYROLL_DEDUCTION', paymentReference: reference, paidFromAccount: 'PAYROLL', paidAt,
+              status: 'COMPLETED', notes: `Outstanding balance taken from final pay in the ${monthKey} payroll run`,
+            }).pipe(map(() => done('RECORDED', 'Final pay')), catchError(err => failed(err, 'Could not record the final-pay repayment')))),
+        catchError(err => failed(err, 'Could not check existing repayments')),
+      );
+    }
+    return this.cooperativeService.loadLoanById(fp.loanId).pipe(
+      switchMap(loan => {
+        if (!loan) return of(done('FAILED', 'Could not load the loan.'));
+        if ((loan.paymentHistory || []).some((p: any) => (p?.paymentReference || p?.referenceNumber) === reference)) {
+          return of(done('ALREADY_RECORDED', 'Final-pay repayment already recorded.'));
+        }
+        return this.cooperativeService.recordRepayment(fp.loanId, {
+          amount: fp.amount, modeofPayment: 'PAYROLL_DEDUCTION', paidDate: paidAt, paymentType: 'PRINCIPAL_REPAYMENT',
+          paymentReference: reference, paidFromAccount: 'PAYROLL',
+        }).pipe(
+          map(r => r ? done('RECORDED', 'Final pay') : done('FAILED', `Loan is ${loan.status || 'not active'}, so the repayment wasn't applied.`)),
+          catchError(err => failed(err, 'Could not record the final-pay repayment')),
+        );
+      }),
+      catchError(err => failed(err, 'Could not load the loan')),
     );
   }
 

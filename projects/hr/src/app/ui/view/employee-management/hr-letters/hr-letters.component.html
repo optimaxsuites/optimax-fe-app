@@ -245,7 +245,7 @@
 
               </tbody>
             </table>
-            <p class="hl-salary-note">All amounts are monthly figures in Nigerian Naira (NGN).<span *ngIf="!salaryBreakdown.hasConfiguredTax && salaryBreakdown.payeMonthly > 0"> PAYE is estimated on gross pay before reliefs; payroll's figure may be lower.</span></p>
+            <p class="hl-salary-note">All amounts are monthly figures in Nigerian Naira (NGN).<span *ngIf="!salaryBreakdown.hasConfiguredTax && salaryBreakdown.payeMonthly > 0"> <ng-container *ngIf="usesConfiguredTax; else builtInBands">PAYE is estimated from the payroll tax settings (bands, reliefs, pension and NHF); the payslip is the final figure.</ng-container><ng-template #builtInBands>PAYE is estimated with the Nigeria Tax Act 2025 bands on gross pay, because no tax bands are set in Settings; payroll's figure may be lower.</ng-template></span></p>
           </div>
         </ng-container>
 

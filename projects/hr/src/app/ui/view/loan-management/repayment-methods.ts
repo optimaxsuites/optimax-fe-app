@@ -49,7 +49,13 @@ const referenceCode = (loanCode: string | number | undefined) =>
 export function isPayrollDeductionReferenceFor(reference: any, loanCode: string | number | undefined, date: Date): boolean {
   const ref = String(reference ?? '');
   const period = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}`;
-  return ref.startsWith(`PAYROLL-${referenceCode(loanCode)}-`) && ref.endsWith(`-${period}`);
+  return ref.startsWith(`PAYROLL-${referenceCode(loanCode)}-`) && ref.endsWith(`-${period}`) && !ref.includes('-FINAL-');
+}
+
+/** Reference for a loan balance taken from a leaver's final pay, e.g. PAYROLL-LN0042-FINAL-202611. */
+export function payrollFinalDeductionReference(loanCode: string | number | undefined, date: Date): string {
+  const period = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}`;
+  return `PAYROLL-${referenceCode(loanCode)}-FINAL-${period}`;
 }
 
 /** A reference for a payroll deduction, e.g. PAYROLL-LN0042-I3-202611. */

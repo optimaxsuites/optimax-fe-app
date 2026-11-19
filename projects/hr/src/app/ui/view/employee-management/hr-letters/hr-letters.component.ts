@@ -310,7 +310,10 @@ export class HrLettersComponent implements OnInit {
     });
 
     const hasConfiguredTax = deductions.some((x: any) => x.isTax);
-    const payeMonthly = hasConfiguredTax ? 0 : this.computeMonthlyPAYE(grossTotal);
+    const allowanceLines = (d?.allowance ?? []).map((a: any) => ({
+      typeId: a.allowanceTypeId ?? a.typeId, amount: this.toMonthly(this.toNum(a.amount ?? a.value)),
+    }));
+    const payeMonthly = hasConfiguredTax ? 0 : this.computeMonthlyPAYE(grossTotal, base, allowanceLines);
 
     const deductionsTotal = deductions.reduce((s: number, x: any) => s + x.amount, 0) + payeMonthly;
     const netSalary = grossTotal - deductionsTotal;
@@ -328,13 +331,59 @@ export class HrLettersComponent implements OnInit {
     return amount;
   }
 
+  /** Settings › Payroll › Statutory & Taxation (the record payroll uses), once loaded. */
+  private taxConfig: any = null;
+  /** True when the estimate uses the configured bands rather than the built-in Nigeria Tax Act 2025 ones. */
+  usesConfiguredTax = false;
+
+  private loadTaxConfig(): void {
+    this.payrollService.getTaxConfigs(1, 50).subscribe({
+      next: (res: any) => {
+        const list: any[] = Array.isArray(res) ? res : (res?.content ?? (res && typeof res === 'object' ? [res] : []));
+        this.taxConfig = list.find(r => Number(r?.id) === 1)
+          ?? [...list].sort((a, b) => (Number(a?.id) || 0) - (Number(b?.id) || 0))[0] ?? null;
+        this.usesConfiguredTax = Array.isArray(this.taxConfig?.taxBands) && this.taxConfig.taxBands.length > 0;
+      },
+      error: () => { this.taxConfig = null; this.usesConfiguredTax = false; },
+    });
+  }
+
   /**
-   * Estimated monthly PAYE on gross pay, using the Nigeria Tax Act 2025 bands. It ignores reliefs
-   * (pension, NHF, rent), so it can be higher than what payroll deducts; it's only used when the
-   * salary structure has no tax deduction configured.
+   * Estimated monthly PAYE. Uses the tax settings payroll uses when they have bands: PAYE on/off, the
+   * bands, the consolidated relief, and pension and NHF contributions as reliefs. Without configured
+   * bands it falls back to the Nigeria Tax Act 2025 bands on gross pay. Only used when the salary
+   * structure has no tax deduction line of its own.
    */
-  private computeMonthlyPAYE(monthlyGross: number): number {
+  private computeMonthlyPAYE(monthlyGross: number, monthlyBase = 0, allowances: { typeId: any; amount: number }[] = []): number {
     if (!monthlyGross) return 0;
+    const cfg = this.taxConfig;
+    if (cfg && cfg.payeEnabled === false) return 0;
+    if (this.usesConfiguredTax) {
+      const n = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+      const annualGross = monthlyGross * 12;
+      const baseIds = (list: any) => new Set((Array.isArray(list) ? list : []).map((b: any) => String(b?.id ?? b)));
+      const contributionBase = (list: any) => {
+        const ids = baseIds(list);
+        return (monthlyBase + allowances.filter(a => ids.has(String(a.typeId))).reduce((t, a) => t + a.amount, 0)) * 12;
+      };
+      let relief = 0;
+      const r = cfg.taxRelief;
+      if (r?.enableCra) {
+        relief += Math.max(n(r.fixedAmount) + annualGross * n(r.percentOfIncome) / 100, n(r.minimumRelief));
+      }
+      if (cfg.pensionConfig?.enabled) relief += contributionBase(cfg.pensionConfig.contributionBase) * n(cfg.pensionConfig.employeeRate) / 100;
+      if (cfg.nhfConfig?.enabled) relief += contributionBase(cfg.nhfConfig.contributionBase) * n(cfg.nhfConfig.employeeRate) / 100;
+      const taxable = Math.max(0, annualGross - relief);
+      const bands = [...cfg.taxBands].sort((a: any, b: any) => n(a.minIncome) - n(b.minIncome));
+      let tax = 0;
+      for (const band of bands) {
+        const lower = n(band.minIncome);
+        const upper = n(band.maxIncome) > 0 ? n(band.maxIncome) : Infinity;
+        const portion = Math.min(taxable, upper) - lower;
+        if (portion > 0) tax += portion * n(band.ratePercent) / 100;
+      }
+      return tax / 12;
+    }
     let remaining = monthlyGross * 12;
     let paye = 0;
     for (const band of PAYE_BANDS) {
@@ -381,7 +430,10 @@ export class HrLettersComponent implements OnInit {
     } catch {}
 
     this.loadEmployee();
+    this.loadTaxConfig();
 
+    // Salary amounts are stored monthly in either salary input mode (Settings › HR › Salary converts
+    // annual entries), so the mode is only kept for reference.
     this.payrollService.getGeneralSettingsById().subscribe({
       next: (res: any) => { this.salaryInputMode = res?.salaryInputMode === 'yearly' ? 'yearly' : 'monthly'; },
       error: () => {}

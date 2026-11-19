@@ -1,7 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { TableAction, TableColumn } from '../../../shared-component/view/table/table.component';
 import { PayrollLoanDeductionService } from '../../../service/payroll-loan-deduction.service';
-import { catchError, finalize, from, map, mergeMap, of, toArray } from 'rxjs';
+import { catchError, concatMap, finalize, from, map, mergeMap, Observable, of, switchMap, toArray } from 'rxjs';
 import { buildPayslipEmailHtml, formatNaira, payslipEmailAddress, payslipFigures, periodLabel, toPayslip } from '../payslip.util';
 import { buildSchedule, ScheduleKind, scheduleToCsv } from '../statutory-schedules.util';
 import { EmployeeObligations, OBLIGATION_KIND_LABEL, PayrollObligation } from '../../../service/payroll-obligations';
@@ -12,7 +12,8 @@ import { Employee, Payroll } from '../../../domain/payroll.dto';
 import { MailNotificationService } from '../../../service/mailNotification.service';
 import { MessageService } from 'primeng/api';
 import { RolesService } from '../../../service/roles.service';
-import { PayrollRepaymentPostingService, PostingResult } from '../../../service/payroll-repayment-posting.service';
+import { FinalPayPosting, PayrollRepaymentPostingService, PostingResult } from '../../../service/payroll-repayment-posting.service';
+import { parseFinalPayLoan } from '../../../service/final-pay-loan-deduction.service';
 @Component({
   selector: 'app-employee-payroll',
   templateUrl: './employee-payroll.component.html',
@@ -205,7 +206,11 @@ private static readonly UNDELETABLE_STATUSES = ['APPROVED', 'COMPLETED', 'PAID',
  * at any stage, may go.
  */
 get runDeleteBlockedReason(): string {
-  const run = this.payrollInView;
+  return this.deleteBlockedReasonFor(this.payrollInView);
+}
+
+/** Why `run` can't be deleted (or replaced by regenerating), or '' when it can. */
+private deleteBlockedReasonFor(run: any): string {
   if (!run?.id) return 'No payroll run selected';
   const status = String(run?.payrollApprovalInstance?.status || run?.status || '').toUpperCase();
   if (EmployeePayrollComponent.UNDELETABLE_STATUSES.includes(status)) return `This run is ${status.toLowerCase()} and can't be deleted`;
@@ -448,16 +453,54 @@ private buildEmployeeFullName(employee: any): string {
 }
 
  
+  /**
+   * Before regenerating a month: releases that month's adjustments (ad-hocs, bonuses, corrections) the
+   * old run marked as applied, then deletes the old run(s). Errors stop the regeneration, so a failed
+   * delete never leaves two runs for the month.
+   */
+  private replaceExistingRuns$(existing: any[]): Observable<unknown> {
+    if (!existing.length) return of(null);
+    const month = this.currentMonth, year = this.currentYear;
+    const release$ = this.payrollService.getEmployeePayrollBonuses({ page: 1, size: 1000, applied: true }).pipe(
+      map((res: any) => (Array.isArray(res) ? res : (res?.content ?? [])) as any[]),
+      map(list => list.filter(a => Number(a?.periodMonth) === month && Number(a?.periodYear) === year && a?.applied && a?.id != null)),
+      switchMap(list => list.length
+        ? from(list).pipe(
+            concatMap(a => this.payrollService.updateEmployeePayrollBonus(a.id, {
+              ...a, employeeId: a?.employee?.id ?? a?.employeeId, applied: false,
+            })),
+            toArray(),
+          )
+        : of([])),
+    );
+    const delete$ = from(existing.filter(r => r?.id != null)).pipe(
+      concatMap(r => this.payrollService.deletePayrollGenerationResponse(r.id)),
+      toArray(),
+    );
+    return release$.pipe(switchMap(() => delete$));
+  }
+
   /** Generates the run the menu item names: the current month (1–12) and year. Empty filters mean everyone. */
   generatePayrollSummary() {
     if (this.triggeredGeneration) return;
     const existing = this.runs.filter(r => +r?.month === this.currentMonth && +r?.year === this.currentYear);
     if (existing.length) {
+      const blocked = existing.map(r => this.deleteBlockedReasonFor(r)).find(Boolean);
+      if (blocked) {
+        this.messageService.add({
+          severity: 'warn', summary: 'Can\'t regenerate',
+          detail: `${this.currentMonthName} ${this.currentYear} can't be regenerated: ${blocked.charAt(0).toLowerCase()}${blocked.slice(1)}. Put corrections into a later month instead.`,
+          key: this.toastKey, life: 10000,
+        });
+        const approved = existing.find(r => (r?.employees?.length ?? 0) > 0);
+        if (approved) this.selectRun(approved);
+        return;
+      }
       const withStaff = existing.find(r => (r?.employees?.length ?? 0) > 0);
       const detail = withStaff
-        ? `${this.currentMonthName} ${this.currentYear} already has a payroll run with ${withStaff.employees.length} employee(s) (${String(withStaff?.payrollApprovalInstance?.status || withStaff?.status || 'PENDING').toUpperCase()}).`
+        ? `${this.currentMonthName} ${this.currentYear} already has a payroll run with ${withStaff.employees.length} employee(s), not yet approved.`
         : `${this.currentMonthName} ${this.currentYear} already has ${existing.length} payroll run(s), but none has any employees.`;
-      if (!window.confirm(`${detail}\n\nGenerating again may add another run for the same month. Generate anyway?`)) {
+      if (!window.confirm(`${detail}\n\nRegenerating deletes the existing ${this.currentMonthName} run(s) and generates a new one, picking up any corrections, bonuses and ad-hocs for the month. Continue?`)) {
         if (withStaff) this.selectRun(withStaff);
         return;
       }
@@ -471,7 +514,11 @@ private buildEmployeeFullName(employee: any): string {
         department: []
     }
 
-    this.payrollService.postGeneratePayroll(payload).pipe(
+    // Regenerating replaces the month's run (see the checks above): the old unapproved run(s) are deleted
+    // first, so the server doesn't skip employees already in a run and nobody is paid twice, and the
+    // month's adjustments are released so the new run includes them again.
+    this.replaceExistingRuns$(existing).pipe(
+      switchMap(() => this.payrollService.postGeneratePayroll(payload)),
       // The run's outcome shouldn't wait on the notification email: refresh and unlock the button now.
       finalize(() => {
         this.triggeredGeneration = false;
@@ -1596,21 +1643,55 @@ download(format: string) {
         return;
       }
       if (this.postingRepayments) return;
+      this.postingRepayments = true;
+      // Leavers' outstanding loan balances added as final-pay ad-hocs for this month.
+      this.payrollService.getEmployeePayrollBonuses({ page: 1, size: 1000, sourceType: 'AD_HOC' }).pipe(
+        map((res: any) => (Array.isArray(res) ? res : (res?.content ?? [])) as any[]),
+        catchError(() => of(null)),
+      ).subscribe(adjustments => {
+        this.postingRepayments = false;
+        if (adjustments === null) {
+          this.messageService.add({ severity: 'error', summary: 'Not recorded', detail: 'Payroll adjustments could not be loaded, so nothing was recorded. Try again.', key: this.toastKey });
+          return;
+        }
+        this.confirmAndPostRepayments(run, adjustments);
+      });
+    }
 
+    /** The row's final-pay loan deductions for the run's month, and whether the run includes each one. */
+    private finalPayFor(row: any, run: any, adjustments: any[]): FinalPayPosting[] {
+      const id = this.rowEmployeeId(row);
+      const details: any[] = Array.isArray(row?.deductions?.details) ? row.deductions.details : [];
+      return adjustments
+        .filter(a => String(a?.employee?.id ?? a?.employeeId) === id
+          && Number(a?.periodMonth) === Number(run.month) && Number(a?.periodYear) === Number(run.year)
+          && String(a?.operationType || '').toUpperCase() === 'DEDUCTION')
+        .map(a => ({ a, loan: parseFinalPayLoan(a) }))
+        .filter(x => !!x.loan)
+        .map(({ a, loan }) => {
+          const amount = Number(a.amount) || 0;
+          const listed = details.some(d => Math.abs((Number(d?.amount) || 0) - amount) < 0.5
+            && `${d?.name ?? ''} ${d?.description ?? ''}`.includes(loan!.reference));
+          return { kind: loan!.kind, loanId: loan!.loanId, reference: loan!.reference, amount, inRun: !!a.applied || listed };
+        });
+    }
+
+    private confirmAndPostRepayments(run: any, adjustments: any[]): void {
       const rows = this.inSelection(run.employees as any[])
         .map(row => ({
           employeeId: this.rowEmployeeId(row),
           employeeName: `${row?.employee?.firstName ?? ''} ${row?.employee?.lastName ?? ''}`.trim(),
           runAmount: this.runLoanDeduction(row),
           obligations: this.obligationsFor(row),
+          finalPay: this.finalPayFor(row, run, adjustments),
         }))
-        .filter(r => r.obligations?.items.some(i => i.status === 'DEDUCT' && i.thisMonth > 0));
+        .filter(r => r.obligations?.items.some(i => i.status === 'DEDUCT' && i.thisMonth > 0) || r.finalPay.length);
       if (!rows.length) {
         this.messageService.add({ severity: 'info', summary: 'Nothing to record', detail: 'Nobody in this selection has a loan repayment or cooperative contribution this month.', key: this.toastKey });
         return;
       }
       const period = periodLabel(run.month, run.year);
-      const total = rows.reduce((t, r) => t + (r.obligations?.total ?? 0), 0);
+      const total = rows.reduce((t, r) => t + (r.obligations?.total ?? 0) + r.finalPay.reduce((f, x) => f + x.amount, 0), 0);
       if (!window.confirm(
         `Record ${period} loan repayments and cooperative contributions for ${rows.length} employee(s), ${formatNaira(total)} in total?\n\n` +
         `Each is recorded against its loan or group as a payroll deduction. Employees whose run deduction doesn't match what they owe are skipped, ` +

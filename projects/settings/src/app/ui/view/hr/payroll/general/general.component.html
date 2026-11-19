@@ -85,7 +85,7 @@
     <div class="sm:col-span-2 pt-2">
       <label class="block font-medium text-gray-700 mb-1">Salary Input Mode</label>
       <p class="text-xs text-gray-500 mb-3">
-        How salary figures are entered in the system. HR letters always show annual totals; payroll always disburses monthly.
+        How figures are typed and shown in Settings › HR › Salary. They are always stored and paid monthly, so payroll and every HR screen read the same amounts.
       </p>
       <div class="flex gap-3">
         <button type="button"
@@ -100,7 +100,7 @@
             <i class="fas fa-calendar-day text-[13px]"></i>
             <span>Monthly Input</span>
           </div>
-          <div class="text-xs opacity-70">Figures entered per month — ×12 in HR letters, used as-is in payroll</div>
+          <div class="text-xs opacity-70">Base salary, allowances and deductions entered per month</div>
         </button>
         <button type="button"
           (click)="salaryInputMode = 'yearly'"
@@ -114,7 +114,7 @@
             <i class="fas fa-calendar-alt text-[13px]"></i>
             <span>Annual Input</span>
           </div>
-          <div class="text-xs opacity-70">Figures entered per year — shown as-is in HR letters, ÷12 in payroll</div>
+          <div class="text-xs opacity-70">Entered per year, stored and paid monthly (÷12). Bonuses and overtime rates are not converted</div>
         </button>
       </div>
     </div>

@@ -43,14 +43,14 @@
         <ng-container *ngIf="getSalaryByLevelId(level.id) as salary; else noSalary">
           <div class="sc-summary">
             <div class="sc-summary-item">
-              <span class="sc-summary-label">Base Salary</span>
-              <span class="sc-summary-value">{{ salary.baseSalary | currency:'NGN':'symbol':'1.0-0' }}</span>
+              <span class="sc-summary-label">Base Salary ({{ periodWord }})</span>
+              <span class="sc-summary-value">{{ shown(salary.baseSalary) | currency:'NGN':'symbol':'1.0-0' }}</span>
             </div>
             <div class="sc-summary-item" *ngIf="salary?.allowance?.length">
               <span class="sc-summary-label">Allowances</span>
               <span class="sc-summary-chips">
                 <span class="sc-chip sc-chip--green" *ngFor="let a of salary.allowance">
-                  {{ getAllowanceName(a.allowanceTypeId) }}: {{ a.amount | currency:'NGN':'symbol':'1.0-0' }}
+                  {{ getAllowanceName(a.allowanceTypeId) }}: {{ shown(a.amount) | currency:'NGN':'symbol':'1.0-0' }}
                 </span>
               </span>
             </div>
@@ -58,7 +58,7 @@
               <span class="sc-summary-label">Deductions</span>
               <span class="sc-summary-chips">
                 <span class="sc-chip sc-chip--red" *ngFor="let d of salary.deductions">
-                  {{ getDeductionName(d.deductionsTypeId) }}: {{ d.amount | currency:'NGN':'symbol':'1.0-0' }}
+                  {{ getDeductionName(d.deductionsTypeId) }}: {{ shown(d.amount) | currency:'NGN':'symbol':'1.0-0' }}
                 </span>
               </span>
             </div>
@@ -108,7 +108,8 @@
           <input class="sp-input" type="text" [value]="getLevelName(salaryForm.get('level')?.value)" readonly />
         </div>
         <div class="sp-form-group">
-          <label class="sp-label">Base Salary (NGN) <span class="sp-req">*</span></label>
+          <label class="sp-label">Base Salary (NGN, {{ periodWord }}) <span class="sp-req">*</span></label>
+          <div *ngIf="annualMode" class="sp-hint" style="font-size:12px;color:#6b7280;margin-bottom:4px">Annual input mode: enter yearly figures for base salary, allowances and deductions. They are stored and paid monthly (÷12). Bonuses and overtime rates are not converted.</div>
           <input formControlName="baseSalary" class="sp-input" type="number" placeholder="e.g. 250000" min="0" />
           <div *ngIf="salaryForm.get('baseSalary')?.invalid && salaryForm.get('baseSalary')?.touched" class="sp-error">
             A valid base salary is required.
@@ -149,7 +150,7 @@
             <!-- normal display row -->
             <div class="sc-item-row" *ngIf="editingAllowanceIndex !== i">
               <span class="sc-item-name">{{ getAllowanceName(item.allowanceTypeId) }}</span>
-              <span class="sc-item-amount">{{ item.amount | currency:'NGN':'symbol':'1.0-0' }}</span>
+              <span class="sc-item-amount">{{ shown(item.amount) | currency:'NGN':'symbol':'1.0-0' }}</span>
               <button type="button" class="sc-item-edit" (click)="startEditAllowance(i, item)" title="Edit">
                 <i class="fas fa-pen"></i>
               </button>
@@ -213,7 +214,7 @@
             <!-- normal display row -->
             <div class="sc-item-row" *ngIf="editingDeductionIndex !== i">
               <span class="sc-item-name">{{ getDeductionName(item.deductionsTypeId) }}</span>
-              <span class="sc-item-amount">{{ item.amount | currency:'NGN':'symbol':'1.0-0' }}</span>
+              <span class="sc-item-amount">{{ shown(item.amount) | currency:'NGN':'symbol':'1.0-0' }}</span>
               <button type="button" class="sc-item-edit" (click)="startEditDeduction(i, item)" title="Edit">
                 <i class="fas fa-pen"></i>
               </button>

@@ -6,6 +6,7 @@ import { LevelService } from '../../../service/level.service';
 import { SalaryService } from '../../../service/salary.service';
 import { AllowanceTypeDTO, BonusTypeDTO, DeductionsTypeDTO, OvertimeTypeDTO } from '../../../domain/salary.dto';
 import { LevelDTO } from '../../../domain/level.dto';
+import { PayrollService } from '../../../service/payroll.service';
 
 @Component({
   selector: 'app-salary',
@@ -58,7 +59,8 @@ export class SalaryComponent implements OnInit {
     private confirmationService: ConfirmationService,
     private salaryService: SalaryService,
     private levelService: LevelService,
-    private messageService: MessageService
+    private messageService: MessageService,
+    private payrollService: PayrollService
   ) {
     this.salaryForm = this.fb.group({
       level: [null, Validators.required],
@@ -89,8 +91,37 @@ export class SalaryComponent implements OnInit {
     });
   }
 
+  // ── Salary input mode (Settings › Payroll › General) ─────────────────────
+  /**
+   * In annual mode figures are typed and shown per year here, but always stored per month (÷12), so
+   * payroll, loans, letters and the backend all read the same monthly amounts. Bonuses (one-off) and
+   * overtime rates (per hour) are never converted.
+   */
+  salaryInputMode: 'monthly' | 'yearly' = 'monthly';
+  get annualMode(): boolean { return this.salaryInputMode === 'yearly'; }
+  get periodWord(): string { return this.annualMode ? 'per year' : 'per month'; }
+  /** A stored monthly amount as shown in this screen. */
+  shown(monthly: any): number {
+    const v = Number(monthly) || 0;
+    return this.annualMode ? Math.round(v * 12 * 100) / 100 : v;
+  }
+  /** An amount typed in this screen, as stored (monthly). */
+  stored(entered: any): number {
+    const v = Number(entered) || 0;
+    return this.annualMode ? Math.round((v / 12) * 100) / 100 : v;
+  }
+
   ngOnInit() {
     this.loading = true;
+    // Same record the payroll General tab edits: id 1, else the oldest.
+    this.payrollService.getGeneralSettings(1, 50).subscribe({
+      next: (res: any) => {
+        const list: any[] = Array.isArray(res) ? res : (res?.content ?? (res && typeof res === 'object' ? [res] : []));
+        const rec = list.find(r => Number(r?.id) === 1) ?? [...list].sort((a, b) => (Number(a?.id) || 0) - (Number(b?.id) || 0))[0];
+        this.salaryInputMode = rec?.salaryInputMode === 'yearly' ? 'yearly' : 'monthly';
+      },
+      error: () => {},
+    });
     this.levelService.getAllLevels().subscribe(data => { this.levels = data; });
     this.salaryService.getAllSalaries().subscribe(data => {
       this.salaryStructure = data;
@@ -159,7 +190,7 @@ export class SalaryComponent implements OnInit {
       return;
     }
     const { type, amount } = this.allowanceForm.value;
-    const payload = { levelId: this.salaryForm.value.level, allowanceTypeId: type, amount };
+    const payload = { levelId: this.salaryForm.value.level, allowanceTypeId: type, amount: this.stored(amount) };
 
     if (this.isEditMode) {
       this.salaryService.addAllowance(payload).subscribe({
@@ -194,7 +225,7 @@ export class SalaryComponent implements OnInit {
 
   startEditAllowance(index: number, item: any) {
     this.editingAllowanceIndex = index;
-    this.editAllowanceAmount.setValue(item.amount);
+    this.editAllowanceAmount.setValue(this.shown(item.amount));
     this.showAllowanceAdd = false;
   }
 
@@ -208,7 +239,7 @@ export class SalaryComponent implements OnInit {
       this.editAllowanceAmount.markAsTouched();
       return;
     }
-    const newAmount = this.editAllowanceAmount.value!;
+    const newAmount = this.stored(this.editAllowanceAmount.value!);
     const payload = { id: item.id, levelId: this.salaryForm.value.level, allowanceTypeId: item.allowanceTypeId, amount: newAmount };
 
     if (this.isEditMode && item.id) {
@@ -228,7 +259,7 @@ export class SalaryComponent implements OnInit {
 
   startEditDeduction(index: number, item: any) {
     this.editingDeductionIndex = index;
-    this.editDeductionAmount.setValue(item.amount);
+    this.editDeductionAmount.setValue(this.shown(item.amount));
     this.showDeductionAdd = false;
   }
 
@@ -242,7 +273,7 @@ export class SalaryComponent implements OnInit {
       this.editDeductionAmount.markAsTouched();
       return;
     }
-    const newAmount = this.editDeductionAmount.value!;
+    const newAmount = this.stored(this.editDeductionAmount.value!);
     const payload = { id: item.id, levelId: this.salaryForm.value.level, deductionsTypeId: item.deductionsTypeId, amount: newAmount };
 
     if (this.isEditMode && item.id) {
@@ -267,7 +298,7 @@ export class SalaryComponent implements OnInit {
       return;
     }
     const { type, amount } = this.deductionForm.value;
-    const payload = { levelId: this.salaryForm.value.level, deductionsTypeId: type, amount };
+    const payload = { levelId: this.salaryForm.value.level, deductionsTypeId: type, amount: this.stored(amount) };
 
     if (this.isEditMode) {
       this.salaryService.addDeductions(payload).subscribe({
@@ -389,7 +420,7 @@ export class SalaryComponent implements OnInit {
     const { level, baseSalary } = this.salaryForm.value;
     const payload: any = {
       levelId: level,
-      baseSalary,
+      baseSalary: this.stored(baseSalary),
       allowance: this.allowances,
       deductions: this.deductions,
       bonus: this.bonuses,
@@ -442,7 +473,7 @@ export class SalaryComponent implements OnInit {
     event.stopPropagation();
     this.isEditMode = true;
     this.editSalaryId = salary.id;
-    this.salaryForm.patchValue({ level: salary.levelId, baseSalary: salary.baseSalary });
+    this.salaryForm.patchValue({ level: salary.levelId, baseSalary: this.shown(salary.baseSalary) });
     this.allowances = [...(salary.allowance ?? [])];
     this.deductions = [...(salary.deductions ?? [])];
     this.bonuses = [...(salary.bonus ?? [])];

@@ -8,7 +8,7 @@
  *  - RESIGNED, TERMINATED: held, unless their offboarding record says their last working day is in or
  *    after this payroll month (then their final salary is due, so they are included with a warning).
  *  - Anyone with an offboarding record: its last working day and outstanding loans are shown, since
- *    the run pays a full month and doesn't deduct the loans recorded at offboarding.
+ *    the run pays a full month. Loan balances are added to final pay when offboarding is completed.
  */
 
 export const PAID_STATUSES = ['ACTIVE', 'PROBATION', 'ON_LEAVE'];
@@ -61,7 +61,7 @@ export function payEligibility(status: string | null | undefined, netPay: number
     else if (during) warnings.push(`Last working day ${lastDay.label}: the run pays a full month. Deduct the unworked days by ad-hoc if needed.`);
     else warnings.push(`Leaving on ${lastDay.label}.`);
   }
-  if (owed > 0) warnings.push(`Offboarding records ${naira(owed)} in outstanding loans, which payroll doesn't deduct. Add an ad-hoc deduction if it should come out of final pay.`);
+  if (owed > 0) warnings.push(`Offboarding records ${naira(owed)} in outstanding loans. Completing offboarding adds the remaining loan balances to final pay as "Final pay: outstanding loan" ad-hoc deductions; check they're in this run.`);
 
   if (num(netPay) <= 0) {
     return { blocked: true, payByDefault: false, reason: `Net pay is ${naira(num(netPay))}: nothing to pay. Correct the run first.`, warnings };
