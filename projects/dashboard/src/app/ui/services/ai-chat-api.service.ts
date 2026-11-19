@@ -2,6 +2,7 @@ import { Injectable, NgZone } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../sharedComponent/service/environments/environment';
+import { marked } from 'marked';
 
 export interface AiSession {
   id: number;
@@ -18,7 +19,7 @@ export interface AiMessage {
 }
 
 export interface SseEvent {
-  type: 'token' | 'done' | 'error';
+  type: 'token' | 'done' | 'error' | 'tool_start' | 'tool_done';
   data: string;
 }
 
@@ -87,7 +88,7 @@ export class AiChatApiService {
     );
   }
 
-  streamMessage(sessionId: number, message: string): Observable<SseEvent> {
+  streamMessage(sessionId: number, message: string, model?: string): Observable<SseEvent> {
     return new Observable<SseEvent>((observer) => {
       const tenantId = this.getTenantId();
       const userId = sessionStorage.getItem('userid') || sessionStorage.getItem('userId') || '';
@@ -104,7 +105,7 @@ export class AiChatApiService {
           'X-User-ID': userId,
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, ...(model ? { model } : {}) }),
         signal: controller.signal,
       })
         .then((response) => {
@@ -142,6 +143,10 @@ export class AiChatApiService {
                     } else if (currentEvent === 'error') {
                       zone.run(() => observer.error(new Error(data)));
                       return;
+                    } else if (currentEvent === 'tool_start') {
+                      zone.run(() => observer.next({ type: 'tool_start', data }));
+                    } else if (currentEvent === 'tool_done') {
+                      zone.run(() => observer.next({ type: 'tool_done', data }));
                     }
                     currentEvent = '';
                   }
@@ -163,5 +168,40 @@ export class AiChatApiService {
         controller.abort();
       };
     });
+  }
+
+  sendNotificationEmail(to: string, subject: string, markdownBody: string, preHtml?: string): Observable<any> {
+    let htmlBody: string;
+    try {
+      htmlBody = marked.parse(markdownBody, { async: false }) as string;
+    } catch {
+      htmlBody = markdownBody.replace(/\n/g, '<br>');
+    }
+    htmlBody = this.inlineEmailStyles(htmlBody);
+    if (preHtml) {
+      htmlBody = preHtml + htmlBody;
+    }
+    return this.http.post<any>(
+      `${this.base}/x/api/v2/notification/send-email`,
+      { to, subject, body: htmlBody, html: true },
+      { headers: this.headers() }
+    );
+  }
+
+  private inlineEmailStyles(html: string): string {
+    const tableStyle = 'border-collapse:collapse;width:100%;font-size:13px;font-family:Arial,Helvetica,sans-serif;margin:12px 0;';
+    const thStyle = 'border:1px solid #c8d8e0;padding:8px 12px;background:#eef4f7;font-weight:600;text-align:left;color:#2e6276;white-space:nowrap;';
+    const tdStyle = 'border:1px solid #dde8ed;padding:7px 12px;text-align:left;vertical-align:top;color:#1a2733;';
+    const pStyle = 'margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#1a2733;line-height:1.6;';
+    return html
+      .replace(/<table>/gi, `<table style="${tableStyle}">`)
+      .replace(/<table /gi, `<table style="${tableStyle}" `)
+      .replace(/<th>/gi, `<th style="${thStyle}">`)
+      .replace(/<th /gi, `<th style="${thStyle}" `)
+      .replace(/<td>/gi, `<td style="${tdStyle}">`)
+      .replace(/<td /gi, `<td style="${tdStyle}" `)
+      .replace(/<p>/gi, `<p style="${pStyle}">`)
+      .replace(/<strong>/gi, '<strong style="font-weight:600;">')
+      .replace(/<em>/gi, '<em style="font-style:italic;">');
   }
 }

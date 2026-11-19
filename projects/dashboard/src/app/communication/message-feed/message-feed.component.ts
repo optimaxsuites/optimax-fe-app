@@ -12,6 +12,7 @@ import {
 import { Router } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl, SafeHtml } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
+import { marked } from 'marked';
 import { Message } from '../communication.component';
 import { CollaborationService } from '../../../app/ui/services/collaboration.service';
 
@@ -1075,6 +1076,10 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
     URL.revokeObjectURL(url);
   }
 
+  private hasMarkdownFormatting(text: string): boolean {
+    return /^#{1,6}\s|\*\*[^*\n]|\|.+\|.+\||\n[-*+]\s|^>\s/m.test(text);
+  }
+
   messageHtml(content: string): string {
     const decoded = this.decodeHtmlEntities(content || '');
     const cleaned = this.cleanStructuredPasteArtifacts(decoded);
@@ -1084,6 +1089,14 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
         .map((line) => this.highlightStructuredLine(line || ' ', 'json'))
         .join('<br>');
     }
+
+    if (this.hasMarkdownFormatting(cleaned)) {
+      try {
+        const html = marked.parse(cleaned, { async: false }) as string;
+        return this.mentionifyHtml(html);
+      } catch { /* fall through to plain pipeline */ }
+    }
+
     const escaped = this.escapeHtml(cleaned);
 
     // Resolve [text](url) markdown links before URL regex so URLs inside them

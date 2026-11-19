@@ -117,7 +117,7 @@ export class EmployeeService {
     const request$ = this.http
       .get<any>(this.baseurl + `/x/api/v2/hr/employees?page=1&size=1200`)
       .pipe(
-        map((data) => this.normalizeEmployees(data)),
+        map((data) => this.normalizeEmployees(data).filter((e: any) => e.employeeStatus === 'ACTIVE')),
         tap((employees) => {
           this.employeesSubject.next(employees);
           this.employeesLoaded = true;
@@ -132,6 +132,16 @@ export class EmployeeService {
 
     this.employeesRequest$ = request$;
     return request$;
+  }
+
+  /** All employees regardless of status — only for HR admin management views. */
+  getAllEmployeeAdmin(): Observable<any[]> {
+    return this.http
+      .get<any>(this.baseurl + `/x/api/v2/hr/employees?page=1&size=1200`)
+      .pipe(
+        map((data) => this.normalizeEmployees(data)),
+        catchError(this.handleError)
+      );
   }
 
   ensureEmployeesLoaded(): void {

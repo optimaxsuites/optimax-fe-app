@@ -84,6 +84,17 @@
             <span class="ai-panel__cursor" *ngIf="msg.streaming">▍</span>
           </div>
 
+          <!-- AI message actions -->
+          <div class="ai-panel__msg-actions" *ngIf="!msg.loading && !msg.streaming && msg.sender === 'ai' && !msg.error">
+            <button class="ai-panel__act-btn" [class.copied]="copiedFabMsg === msg" (click)="copyFabMsg(msg)">
+              {{ copiedFabMsg === msg ? '✓' : 'Copy' }}
+            </button>
+            <span class="ai-panel__act-sep"></span>
+            <button class="ai-panel__act-btn" [class.copied]="emailingFabMsg === msg" (click)="emailFabMsg(msg)">
+              {{ emailingFabMsg === msg ? '✓ Sent' : 'Email me' }}
+            </button>
+          </div>
+
           <!-- User bubble -->
           <div
             class="ai-panel__bubble ai-panel__bubble--user"
@@ -92,7 +103,7 @@
             {{ msg.text }}
           </div>
 
-          <div class="ai-panel__time">{{ msg.time }}</div>
+          <div class="ai-panel__time" [title]="msg.time">{{ timeAgo(msg.isoTime) || msg.time }}</div>
         </div>
       </div>
 

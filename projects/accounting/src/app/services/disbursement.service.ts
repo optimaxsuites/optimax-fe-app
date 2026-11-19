@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { environment } from '../ui/sharedComponent/service/environments/environment';
 import {
   AccountingTransactionDTO,
@@ -154,6 +154,11 @@ export class DisbursementService {
     return this.http.get<any>(
       `${environment.apiBaseUrl}/x/api/v2/hr/employees`,
       { headers: this.getHeaders(), params }
+    ).pipe(
+      map((data: any) => {
+        const list: any[] = Array.isArray(data) ? data : (data?.content ?? data?.data ?? []);
+        return list.filter((e: any) => e.employeeStatus === 'ACTIVE');
+      })
     );
   }
 }

@@ -4364,6 +4364,12 @@ export class CommunicationComponent
     if (accountState === 'suspended' || accountState === 'closed') {
       return false;
     }
+    const empStatus = String(
+      employee.employeeStatus || (employee as any).status || ''
+    ).toUpperCase();
+    if (empStatus && empStatus !== 'ACTIVE') {
+      return false;
+    }
     return accountVerified || accountState === 'opened';
   }
 
