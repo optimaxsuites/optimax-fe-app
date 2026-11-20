@@ -755,24 +755,23 @@ statusOptions = [
     try { business = JSON.parse(sessionStorage.getItem('userPrimaryInfoRegData') || '{}'); } catch {}
     const companyName = business?.companyName || 'The Company';
     const hrEmail = business?.contactEmail || business?.email || '';
-    const toEmail = resolvedEmail || employee?.workEmail || employee?.email || '';
     const expiresAt = onboardingLinkExpiry();
     const url = buildOnboardingLink(employee.id, expiresAt);
 
     const subject = `${companyName} — Your Onboarding Credentials`;
     const htmlBody = buildOnboardingEmailHtml({ name, username, password, url, companyName, hrEmail, expiresAt });
-    this.employeeService.sendNotificationEmail(toEmail, subject, htmlBody).subscribe({
-      next: () => {
-        delete this.resendingOnboardingIds[idKey];
-        this.resendCredentials = null;
-        this.messageService.add({ severity: 'success', summary: 'Sent', detail: 'Onboarding credentials sent successfully.', key: 'tl', life: 3000 });
-      },
-      error: () => {
-        delete this.resendingOnboardingIds[idKey];
+    // Work and personal email both get it (each only once).
+    this.employeeService.sendNotificationEmailToAll([resolvedEmail, employee?.workEmail, employee?.email], subject, htmlBody).subscribe(({ sent, failed }) => {
+      delete this.resendingOnboardingIds[idKey];
+      if (!sent.length) {
         this.resendCredentials = { name, username, password };
         this.showResendPassword = false;
         this.messageService.add({ severity: 'warn', summary: 'Email Failed', detail: 'Credentials set but email failed — shown on screen.', key: 'tl', life: 6000 });
+        return;
       }
+      this.resendCredentials = null;
+      this.messageService.add({ severity: failed.length ? 'warn' : 'success', summary: 'Sent',
+        detail: `Onboarding credentials sent to ${sent.join(' and ')}.` + (failed.length ? ` Could not send to ${failed.join(', ')}.` : ''), key: 'tl', life: 5000 });
     });
   }
 

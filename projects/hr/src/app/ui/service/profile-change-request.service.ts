@@ -34,7 +34,8 @@ export class ProfileChangeRequestService {
 
   /**
    * Submit a new profile change request.
-   * Uses backend first, with localStorage fallback while rollout stabilizes.
+   * A failed save is reported as an error. It used to be kept only in this browser's storage and
+   * shown as "submitted", so HR never saw it on the dashboard.
    */
   submitProfileChangeRequest(request: ProfileChangeRequestDTO): Observable<ProfileChangeRequestDTO> {
     const preparedRequest = this.prepareLocalRequest(request);
@@ -44,8 +45,7 @@ export class ProfileChangeRequestService {
       tap((savedRequest) => this.upsertRequest(savedRequest)),
       catchError((error) => {
         console.error('Error submitting profile change request to backend:', error);
-        this.upsertRequest(preparedRequest);
-        return of(preparedRequest);
+        return throwError(() => error);
       })
     );
   }
@@ -54,7 +54,7 @@ export class ProfileChangeRequestService {
    * Get all profile change requests with optional filtering
    */
   getProfileChangeRequests(filter?: ProfileChangeRequestFilter): Observable<ProfileChangeRequestDTO[]> {
-    return this.http.get<any>(`${this.baseUrl}?page=1&size=100`).pipe(
+    return this.http.get<any>(`${this.baseUrl}?page=1&size=1000`).pipe(
       map((response) => this.normalizeRequestListResponse(response)),
       map((requests) => this.applyFilter(requests, filter)),
       tap((requests) => this.replaceOrMergeRequests(requests, filter)),

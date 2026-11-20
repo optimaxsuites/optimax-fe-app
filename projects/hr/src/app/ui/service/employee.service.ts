@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpContext } from '@angular/common/http';
-import { BehaviorSubject, catchError, finalize, from, map, Observable, of, shareReplay, tap, throwError, switchMap } from 'rxjs';
+import { BehaviorSubject, catchError, finalize, forkJoin, from, map, Observable, of, shareReplay, tap, throwError, switchMap } from 'rxjs';
 
 import { SUPPRESS_ERROR_TOAST } from '../shared-component/service/error-message/error-toast.interceptor';
 import { environment } from '../shared-component/environments/environment.prod';
@@ -77,6 +77,24 @@ export class EmployeeService {
         html: true,
       })
       .pipe(catchError(this.handleError));
+  }
+
+  /**
+   * Sends the same email to every distinct address given (e.g. work and personal email), one call
+   * each. Never errors: reports which addresses got it and which failed.
+   */
+  sendNotificationEmailToAll(addresses: (string | null | undefined)[], subject: string, htmlBody: string): Observable<{ sent: string[]; failed: string[] }> {
+    const unique = [...new Map(
+      addresses.map(a => String(a || '').trim()).filter(Boolean).map(a => [a.toLowerCase(), a] as [string, string])
+    ).values()];
+    if (!unique.length) return of({ sent: [], failed: [] });
+    return forkJoin(unique.map(to => this.sendNotificationEmail(to, subject, htmlBody).pipe(
+      map(() => ({ to, ok: true })),
+      catchError(() => of({ to, ok: false })),
+    ))).pipe(map(results => ({
+      sent: results.filter(r => r.ok).map(r => r.to),
+      failed: results.filter(r => !r.ok).map(r => r.to),
+    })));
   }
 
   sendWelcomeEmail(data: any): Observable<any> {

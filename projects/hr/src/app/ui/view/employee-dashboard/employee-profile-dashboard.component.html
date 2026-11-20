@@ -600,7 +600,7 @@
     [employee]="employeeInView"
     [nokRecord]="selectedNokRecord"
     [changeType]="nokChangeType"
-    [adminDirectMode]="canManageEmployees"
+    [adminDirectMode]="relativesDirectMode"
     (requestSubmitted)="onNokChangeRequestSubmitted($event)"
   ></app-nok-change-request>
 </app-modal>
@@ -610,7 +610,7 @@
     [employee]="employeeInView"
     [guarantorRecord]="selectedGuarantorRecord"
     [changeType]="guarantorChangeType"
-    [adminDirectMode]="canManageEmployees"
+    [adminDirectMode]="relativesDirectMode"
     (requestSubmitted)="onGuarantorChangeRequestSubmitted($event)"
   ></app-guarantor-change-request>
 </app-modal>
