@@ -14,6 +14,7 @@ import { MessageService } from 'primeng/api';
 import { RolesService } from '../../../service/roles.service';
 import { FinalPayPosting, PayrollRepaymentPostingService, PostingResult } from '../../../service/payroll-repayment-posting.service';
 import { parseFinalPayLoan } from '../../../service/final-pay-loan-deduction.service';
+import { PAYROLL_APPROVAL_BYPASS, isRunApproved, isRunReleased } from '../../../service/payroll-approval-bypass';
 @Component({
   selector: 'app-employee-payroll',
   templateUrl: './employee-payroll.component.html',
@@ -237,6 +238,7 @@ deleteRunInView(): void {
   const message = rows.length
     ? `Delete the ${period} payroll run with ${rows.length} employee(s) and ₦${totalNet.toLocaleString('en-NG', { minimumFractionDigits: 2 })} net pay?`
       + (sameMonth.length ? `\n\n${period} has ${sameMonth.length} other run(s).` : `\n\nThis is the only ${period} run: you'll need to generate it again.`)
+      + (this.approvalBypassed ? '\n\nApproval is switched off, so this run may already have been used. If its bank file was sent, payslips emailed or repayments recorded, don\'t replace it: put corrections into a later month instead.' : '')
       + `\n\nThis can't be undone.`
     : `Delete this empty ${period} payroll run (no employees)? This can't be undone.`;
   if (!window.confirm(message)) return;
@@ -500,7 +502,7 @@ private buildEmployeeFullName(employee: any): string {
       const detail = withStaff
         ? `${this.currentMonthName} ${this.currentYear} already has a payroll run with ${withStaff.employees.length} employee(s), not yet approved.`
         : `${this.currentMonthName} ${this.currentYear} already has ${existing.length} payroll run(s), but none has any employees.`;
-      if (!window.confirm(`${detail}\n\nRegenerating deletes the existing ${this.currentMonthName} run(s) and generates a new one, picking up any corrections, bonuses and ad-hocs for the month. Continue?`)) {
+      if (!window.confirm(`${detail}\n\nRegenerating deletes the existing ${this.currentMonthName} run(s) and generates a new one, picking up any corrections, bonuses and ad-hocs for the month.${this.approvalBypassed ? '\n\nApproval is switched off, so this run may already have been used. If its bank file was sent, payslips emailed or repayments recorded, don\'t replace it: put corrections into a later month instead.' : ''} Continue?`)) {
         if (withStaff) this.selectRun(withStaff);
         return;
       }
@@ -1463,9 +1465,15 @@ download(format: string) {
     emailingPayslips = false;
     private static readonly EMAILED_RUNS_KEY = 'payroll.payslipsEmailedRuns';
 
+    /** TEMPORARY: approval is switched off (payroll-approval-bypass.ts). */
+    readonly approvalBypassed = PAYROLL_APPROVAL_BYPASS;
+
+    /**
+     * The run can go on to the payment steps (bank file, payslips, repayments, schedules). Normally
+     * that means fully approved; while approval is switched off, any generated run not rejected.
+     */
     private isRunFullyApproved(run: any): boolean {
-      const status = String(run?.payrollApprovalInstance?.status || run?.status || '').toUpperCase();
-      return ['APPROVED', 'COMPLETED', 'PAID'].includes(status);
+      return isRunReleased(run);
     }
 
     /** Runs whose payslips went out from this browser, so a refresh after approval doesn't send twice. */
@@ -1915,7 +1923,8 @@ download(format: string) {
           // Approval has several stages; payslips go out once, when the last stage approves the run.
           this.generatePayrolls(records => {
             const run = records.find(r => String(r?.id) === String(approvedRunId));
-            if (run && this.isRunFullyApproved(run) && !this.payslipsAlreadyEmailed(run)) {
+            // Only on a real final approval: while approval is switched off, payslips are emailed by hand.
+            if (run && isRunApproved(run) && !this.payslipsAlreadyEmailed(run)) {
               this.emailPayslips(run);
             }
           });
