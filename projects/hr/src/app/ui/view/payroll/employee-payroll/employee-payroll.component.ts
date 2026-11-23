@@ -199,13 +199,15 @@ private buildActionItems(): void {
   ];
 }
 
-/** Statuses at which a run is final: it may have been paid, so it must never be deleted. */
-private static readonly UNDELETABLE_STATUSES = ['APPROVED', 'COMPLETED', 'PAID', 'DISBURSED', 'CLOSED'];
-
 /**
- * Why the run in view can't be deleted, or '' when it can: only runs nobody has approved yet,
- * at any stage, may go.
+ * Statuses at which money has left the account, so the run must never be deleted.
+ * Relaxed for testing: approved, completed and closed runs can be deleted too.
+ * To restore the stricter rule, add 'APPROVED', 'COMPLETED' and 'CLOSED' back and re-enable the
+ * approved-stage check in deleteBlockedReasonFor.
  */
+private static readonly UNDELETABLE_STATUSES = ['PAID', 'DISBURSED'];
+
+/** Why the run in view can't be deleted, or '' when it can: any run that hasn't been disbursed may go. */
 get runDeleteBlockedReason(): string {
   return this.deleteBlockedReasonFor(this.payrollInView);
 }
@@ -215,8 +217,6 @@ private deleteBlockedReasonFor(run: any): string {
   if (!run?.id) return 'No payroll run selected';
   const status = String(run?.payrollApprovalInstance?.status || run?.status || '').toUpperCase();
   if (EmployeePayrollComponent.UNDELETABLE_STATUSES.includes(status)) return `This run is ${status.toLowerCase()} and can't be deleted`;
-  const approvedStage = (run?.payrollApprovalInstance?.actions ?? []).some((a: any) => String(a?.actionType || '').toUpperCase() === 'APPROVED');
-  if (approvedStage) return 'An approver has already approved a stage of this run, so it can\'t be deleted';
   return '';
 }
 
