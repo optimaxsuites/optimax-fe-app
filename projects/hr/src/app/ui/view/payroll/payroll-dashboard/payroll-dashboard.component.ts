@@ -164,7 +164,8 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
   navigate(target: string): void {
     const uuid = uuidV4();
     const routes: Record<string, string> = {
-      payroll:       `/admin/hr/payroll/${uuid}`,
+      // ?generate=1: the payroll page generates the current month if it has no run yet.
+      payroll:       `/admin/hr/payroll/${uuid}?generate=1`,
       operations:    `/admin/hr/payroll-operations/${uuid}`,
       disbursement:  `/admin/hr/payroll-disbursement/${uuid}`,
       correction:    `/admin/hr/payroll-correction/${uuid}`,

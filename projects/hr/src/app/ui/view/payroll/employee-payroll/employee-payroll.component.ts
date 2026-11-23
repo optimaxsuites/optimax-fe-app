@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TableAction, TableColumn } from '../../../shared-component/view/table/table.component';
 import { PayrollLoanDeductionService } from '../../../service/payroll-loan-deduction.service';
 import { catchError, concatMap, finalize, from, map, mergeMap, Observable, of, switchMap, toArray } from 'rxjs';
@@ -286,8 +287,20 @@ ngOnInit(){
   })
   this.loadApproverDirectory();
   this.loadApproverRoles();
-  this.generatePayrolls();
+  // Opened from the dashboard's "Generate / View Payroll": generate the current month if it has no run yet,
+  // otherwise just show it. Regenerating an existing month stays a deliberate Actions-menu choice.
+  const autoGenerate = this.route.snapshot.queryParamMap.get('generate') === '1';
+  if (autoGenerate) {
+    this.router.navigate([], { relativeTo: this.route, queryParams: { generate: null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+  this.generatePayrolls(autoGenerate ? () => {
+    const hasCurrentRun = this.runs.some(r => +r?.month === this.currentMonth && +r?.year === this.currentYear);
+    if (!hasCurrentRun) this.generatePayrollSummary();
+  } : undefined);
 }
+
+private route = inject(ActivatedRoute);
+private router = inject(Router);
 
 formatCurrency(value: number | null | undefined): string {
   if (value === null || value === undefined) return '₦0.00';
