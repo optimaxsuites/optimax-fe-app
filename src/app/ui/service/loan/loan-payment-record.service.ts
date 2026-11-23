@@ -37,6 +37,10 @@ export interface CreatePaymentRecordPayload {
   paymentReference: string;
   paidFromAccount: string;
   notes?: string;
+  /** When the money was taken; defaults to now. Payroll postings use the payroll month. */
+  paidAt?: string;
+  /** Defaults to PENDING. */
+  status?: PaymentRecord['status'];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -87,10 +91,10 @@ export class AdvancePaymentRecordService {
   createPaymentRecord(payload: CreatePaymentRecordPayload): Observable<PaymentRecord> {
     const requestBody = {
       ...payload,
-      paidAt: new Date().toISOString(),
+      paidAt: payload.paidAt || new Date().toISOString(),
       recordedBy: this.getCurrentUserId(),
       recordedAt: new Date().toISOString(),
-      status: 'PENDING'
+      status: payload.status || 'PENDING'
     };
 
     return this.http.post<PaymentRecord>(this.baseUrl, requestBody, {

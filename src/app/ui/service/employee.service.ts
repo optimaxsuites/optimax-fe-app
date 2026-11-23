@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpContext } from '@angular/common/http';
-import { BehaviorSubject, catchError, finalize, from, map, Observable, of, shareReplay, tap, throwError, switchMap } from 'rxjs';
+import { BehaviorSubject, catchError, finalize, forkJoin, from, map, Observable, of, shareReplay, tap, throwError, switchMap } from 'rxjs';
 
 import { SUPPRESS_ERROR_TOAST } from '../shared-component/service/error-message/error-toast.interceptor';
 import { environment } from '../shared-component/environments/environment.prod';
@@ -31,6 +31,9 @@ export class EmployeeService {
 
   // Writes make the cached list stale, so the next getAllEmployee() call reloads it.
   private invalidateEmployeesCache = () => { this.employeesLoaded = false; };
+
+  /** For services that write employee records without going through this service. */
+  markEmployeesStale(): void { this.invalidateEmployeesCache(); }
 
   addEmployee(data: any): Observable<any>{
     return this.http
@@ -76,6 +79,24 @@ export class EmployeeService {
       .pipe(catchError(this.handleError));
   }
 
+  /**
+   * Sends the same email to every distinct address given (e.g. work and personal email), one call
+   * each. Never errors: reports which addresses got it and which failed.
+   */
+  sendNotificationEmailToAll(addresses: (string | null | undefined)[], subject: string, htmlBody: string): Observable<{ sent: string[]; failed: string[] }> {
+    const unique = [...new Map(
+      addresses.map(a => String(a || '').trim()).filter(Boolean).map(a => [a.toLowerCase(), a] as [string, string])
+    ).values()];
+    if (!unique.length) return of({ sent: [], failed: [] });
+    return forkJoin(unique.map(to => this.sendNotificationEmail(to, subject, htmlBody).pipe(
+      map(() => ({ to, ok: true })),
+      catchError(() => of({ to, ok: false })),
+    ))).pipe(map(results => ({
+      sent: results.filter(r => r.ok).map(r => r.to),
+      failed: results.filter(r => !r.ok).map(r => r.to),
+    })));
+  }
+
   sendWelcomeEmail(data: any): Observable<any> {
     const promise = fetch(
       'https://automation.optimaxsuites.com/webhook/6d585766-d7f8-442f-89f0-64d9502d05ac',
@@ -114,7 +135,7 @@ export class EmployeeService {
     const request$ = this.http
       .get<any>(this.baseurl + `/x/api/v2/hr/employees?page=1&size=1200`)
       .pipe(
-        map((data) => this.normalizeEmployees(data)),
+        map((data) => this.normalizeEmployees(data).filter((e: any) => e.employeeStatus === 'ACTIVE')),
         tap((employees) => {
           this.employeesSubject.next(employees);
           this.employeesLoaded = true;
@@ -129,6 +150,16 @@ export class EmployeeService {
 
     this.employeesRequest$ = request$;
     return request$;
+  }
+
+  /** All employees regardless of status — only for HR admin management views. */
+  getAllEmployeeAdmin(): Observable<any[]> {
+    return this.http
+      .get<any>(this.baseurl + `/x/api/v2/hr/employees?page=1&size=1200`)
+      .pipe(
+        map((data) => this.normalizeEmployees(data)),
+        catchError(this.handleError)
+      );
   }
 
   ensureEmployeesLoaded(): void {

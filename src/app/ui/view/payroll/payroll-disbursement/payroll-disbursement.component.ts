@@ -7,6 +7,7 @@ import { PayEligibility, payEligibility } from '../../../service/pay-eligibility
 import { PayrollService, BankExportTemplate, BankExportColumn, PayrollExportField } from '../../../service/payroll.service';
 import { environment } from '../../../shared-component/environments/environment';
 import * as XLSX from 'xlsx';
+import { PAYROLL_APPROVAL_BYPASS, isRunReleased } from '../../../service/payroll-approval-bypass';
 
 // Nigerian bank name (lowercase key) → [3-digit CBN code, 9-digit sort code]
 const NIGERIAN_BANK_CODES: Record<string, [string, string]> = {
@@ -156,8 +157,8 @@ export class PayrollDisbursementComponent implements OnInit, OnDestroy {
         next: (res: any) => {
           this.runs = (Array.isArray(res) ? res : (res?.content ?? []))
             .filter((r: any) => {
-              const s = (r.payrollApprovalInstance?.status || r.status || '').toUpperCase();
-              return s === 'APPROVED' || s === 'COMPLETED' || s === 'PAID';
+              // Approved runs; while approval is switched off, any generated run not rejected.
+              return isRunReleased(r);
             })
             .sort((a: any, b: any) => (+b.year - +a.year) || (+b.month - +a.month));
           this.loading = false;
@@ -166,6 +167,9 @@ export class PayrollDisbursementComponent implements OnInit, OnDestroy {
       })
     );
   }
+
+  /** TEMPORARY: approval is switched off (payroll-approval-bypass.ts). */
+  readonly approvalBypassed = PAYROLL_APPROVAL_BYPASS;
 
   selectRun(runId: number): void {
     this.selectedRunId = runId;
@@ -353,6 +357,9 @@ export class PayrollDisbursementComponent implements OnInit, OnDestroy {
   postToFinance(): void {
     if (!this.selectedRun || !this.includedEmployees.length) {
       this.showAlert('Select a payroll run first.', 'error'); return;
+    }
+    if (!isRunReleased(this.selectedRun)) {
+      this.showAlert('This payroll run must be approved before it is posted to Finance.', 'error'); return;
     }
     this.postingToFinance = true;
     const token = sessionStorage.getItem('Token') || '';

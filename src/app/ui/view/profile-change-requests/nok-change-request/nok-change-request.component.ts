@@ -5,6 +5,9 @@ import { ProfileChangeRequestService } from '../../../service/profile-change-req
 import { ProfileChangeRequestDTO } from '../../../model/profile-change-request.model';
 import { MailNotificationService } from '../../../service/mailNotification.service';
 import { EmployeeService } from '../../../service/employee.service';
+import { MetadataService } from '../../../service/metadata.service';
+import { findIdByName } from '../../employee-management/employee-import.util';
+import { formatDate } from '@angular/common';
 
 export interface NextOfKin {
   id?: number;
@@ -35,16 +38,21 @@ export class NokChangeRequestComponent implements OnInit, OnChanges {
   nokForm!: FormGroup;
   isSubmitting = false;
   relationships = ['Spouse', 'Child', 'Parent', 'Sibling', 'Grandparent', 'Other'];
+  /** Relationship records (`{ id, name }`) from HR metadata; the server stores a relationshipId. */
+  private relationshipRecords: any[] = [];
 
   constructor(
     private fb: FormBuilder,
     private profileChangeRequestService: ProfileChangeRequestService,
     private messageService: MessageService,
     private mailNotificationService: MailNotificationService,
-    private employeeService: EmployeeService
+    private employeeService: EmployeeService,
+    private metadataService: MetadataService
   ) {}
 
   ngOnInit(): void {
+    this.metadataService.ensureMetaLoaded();
+    this.metadataService.nextOfKinRelationships$.subscribe((data) => (this.relationshipRecords = data || []));
     this.initializeForm();
   }
 
@@ -79,6 +87,22 @@ export class NokChangeRequestComponent implements OnInit, OnChanges {
     }
   }
 
+  /** The next-of-kin record as the server stores it (relationshipId, dob, boolean emergencyContact). */
+  private buildNokPayload(formValue: any): any {
+    const dob = formValue.DOB ? new Date(formValue.DOB) : null;
+    return {
+      fullName: formValue.fullName,
+      email: formValue.email || null,
+      phone: formValue.phone || null,
+      address: formValue.address || null,
+      relationshipId: findIdByName(this.relationshipRecords, formValue.relationship) ?? null,
+      relationship: formValue.relationship || null,
+      dob: dob && !Number.isNaN(dob.getTime()) ? formatDate(dob, "yyyy-MM-dd'T'HH:mm:ss", 'en-US') : null,
+      emergencyContact: !!formValue.emergencyContact,
+      employeeId: Number(this.employee.id),
+    };
+  }
+
   submitRequest(): void {
     if (!this.employee) {
       this.messageService.add({
@@ -111,18 +135,10 @@ export class NokChangeRequestComponent implements OnInit, OnChanges {
     const formValue = this.nokForm.value;
 
     if (this.adminDirectMode) {
-      const dto = {
-        fullName: formValue.fullName,
-        email: formValue.email || null,
-        phone: formValue.phone || null,
-        address: formValue.address || null,
-        relationship: formValue.relationship || null,
-        DOB: formValue.DOB || null,
-        emergencyContact: formValue.emergencyContact ? 'YES' : 'NO',
-        employeeId: this.employee.id,
-      };
+      const dto = this.buildNokPayload(formValue);
       const fd = new FormData();
-      fd.append('nextOfKinDTO', new Blob([JSON.stringify(dto)], { type: 'application/json' }));
+      // Same shape as the onboarding form, which saves correctly: the DTO as a plain text part.
+      fd.append('nextOfKinDTO', JSON.stringify(dto));
       this.employeeService.addNOK(fd).subscribe({
         next: () => {
           this.isSubmitting = false;
@@ -178,16 +194,7 @@ export class NokChangeRequestComponent implements OnInit, OnChanges {
     const formValue = this.nokForm.value;
 
     if (this.adminDirectMode) {
-      const payload = {
-        fullName: formValue.fullName,
-        email: formValue.email || null,
-        phone: formValue.phone || null,
-        address: formValue.address || null,
-        relationship: formValue.relationship || null,
-        DOB: formValue.DOB || null,
-        emergencyContact: formValue.emergencyContact ? 'YES' : 'NO',
-        employeeId: this.employee.id,
-      };
+      const payload = this.buildNokPayload(formValue);
       this.employeeService.updateNOK(this.nokRecord.id!, payload).subscribe({
         next: () => {
           this.isSubmitting = false;

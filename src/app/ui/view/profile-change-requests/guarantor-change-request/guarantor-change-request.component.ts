@@ -115,10 +115,11 @@ export class GuarantorChangeRequestComponent implements OnInit, OnChanges {
         address: formValue.address || null,
         relationship: formValue.relationship || null,
         yearsKnown: formValue.yearsKnown || null,
-        employeeId: this.employee.id,
+        employeeId: Number(this.employee.id),
       };
       const fd = new FormData();
-      fd.append('guarantor', new Blob([JSON.stringify(dto)], { type: 'application/json' }));
+      // Same shape as the onboarding form, which saves correctly: the DTO as a plain text part.
+      fd.append('guarantor', JSON.stringify(dto));
       this.employeeService.addGuarantor(fd).subscribe({
         next: () => {
           this.isSubmitting = false;
@@ -202,6 +203,8 @@ export class GuarantorChangeRequestComponent implements OnInit, OnChanges {
       requestType: 'change',
       fieldChangeType: 'guarantor',
       request: [
+        // The record to update once HR approves; without it the approval can't tell which guarantor this is.
+        { fieldName: 'id', value: this.guarantorRecord.id, oldValue: this.guarantorRecord.id },
         { fieldName: 'fullName', value: formValue.fullName, oldValue: this.guarantorRecord.fullName },
         { fieldName: 'email', value: formValue.email || null, oldValue: this.guarantorRecord.email || null },
         { fieldName: 'phone', value: formValue.phone || null, oldValue: this.guarantorRecord.phone || null },

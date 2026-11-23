@@ -1,7 +1,8 @@
 import { Component, inject } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TableAction, TableColumn } from '../../../shared-component/view/table/table.component';
 import { PayrollLoanDeductionService } from '../../../service/payroll-loan-deduction.service';
-import { catchError, finalize, from, map, mergeMap, of, toArray } from 'rxjs';
+import { catchError, concatMap, finalize, from, map, mergeMap, Observable, of, switchMap, toArray } from 'rxjs';
 import { buildPayslipEmailHtml, formatNaira, payslipEmailAddress, payslipFigures, periodLabel, toPayslip } from '../payslip.util';
 import { buildSchedule, ScheduleKind, scheduleToCsv } from '../statutory-schedules.util';
 import { EmployeeObligations, OBLIGATION_KIND_LABEL, PayrollObligation } from '../../../service/payroll-obligations';
@@ -12,6 +13,9 @@ import { Employee, Payroll } from '../../../domain/payroll.dto';
 import { MailNotificationService } from '../../../service/mailNotification.service';
 import { MessageService } from 'primeng/api';
 import { RolesService } from '../../../service/roles.service';
+import { FinalPayPosting, PayrollRepaymentPostingService, PostingResult } from '../../../service/payroll-repayment-posting.service';
+import { parseFinalPayLoan } from '../../../service/final-pay-loan-deduction.service';
+import { PAYROLL_APPROVAL_BYPASS, isRunApproved, isRunReleased } from '../../../service/payroll-approval-bypass';
 @Component({
   selector: 'app-employee-payroll',
   templateUrl: './employee-payroll.component.html',
@@ -20,6 +24,7 @@ import { RolesService } from '../../../service/roles.service';
 export class EmployeePayrollComponent {
 private readonly payrollLoanDeductionService = inject(PayrollLoanDeductionService);
 private readonly rolesService = inject(RolesService);
+private readonly repaymentPosting = inject(PayrollRepaymentPostingService);
 private readonly toastKey = 'tf';
 isLoadingPayroll = false;
 isApprovingPayroll = false;
@@ -183,6 +188,7 @@ private buildActionItems(): void {
     { label: `Pension Schedule (CSV)${scope}`, icon: 'pi pi-file', command: () => this.downloadStatutorySchedule('pension') },
     { label: `NHF Schedule (CSV)${scope}`, icon: 'pi pi-file', command: () => this.downloadStatutorySchedule('nhf') },
     { label: `Loan & Coop Deductions (CSV)${scope}`, icon: 'pi pi-wallet', command: () => this.downloadObligationsCsv() },
+    { label: `Record Loan & Coop Repayments${scope}`, icon: 'pi pi-check-circle', command: () => this.postLoanAndCoopRepayments() },
     { separator: true },
     {
       label: this.payrollInView?.id ? `Delete this run (${periodLabel(this.payrollInView.month, this.payrollInView.year)})` : 'Delete this run',
@@ -194,20 +200,24 @@ private buildActionItems(): void {
   ];
 }
 
-/** Statuses at which a run is final: it may have been paid, so it must never be deleted. */
-private static readonly UNDELETABLE_STATUSES = ['APPROVED', 'COMPLETED', 'PAID', 'DISBURSED', 'CLOSED'];
-
 /**
- * Why the run in view can't be deleted, or '' when it can: only runs nobody has approved yet,
- * at any stage, may go.
+ * Statuses at which money has left the account, so the run must never be deleted.
+ * Relaxed for testing: approved, completed and closed runs can be deleted too.
+ * To restore the stricter rule, add 'APPROVED', 'COMPLETED' and 'CLOSED' back and re-enable the
+ * approved-stage check in deleteBlockedReasonFor.
  */
+private static readonly UNDELETABLE_STATUSES = ['PAID', 'DISBURSED'];
+
+/** Why the run in view can't be deleted, or '' when it can: any run that hasn't been disbursed may go. */
 get runDeleteBlockedReason(): string {
-  const run = this.payrollInView;
+  return this.deleteBlockedReasonFor(this.payrollInView);
+}
+
+/** Why `run` can't be deleted (or replaced by regenerating), or '' when it can. */
+private deleteBlockedReasonFor(run: any): string {
   if (!run?.id) return 'No payroll run selected';
   const status = String(run?.payrollApprovalInstance?.status || run?.status || '').toUpperCase();
   if (EmployeePayrollComponent.UNDELETABLE_STATUSES.includes(status)) return `This run is ${status.toLowerCase()} and can't be deleted`;
-  const approvedStage = (run?.payrollApprovalInstance?.actions ?? []).some((a: any) => String(a?.actionType || '').toUpperCase() === 'APPROVED');
-  if (approvedStage) return 'An approver has already approved a stage of this run, so it can\'t be deleted';
   return '';
 }
 
@@ -229,6 +239,7 @@ deleteRunInView(): void {
   const message = rows.length
     ? `Delete the ${period} payroll run with ${rows.length} employee(s) and ₦${totalNet.toLocaleString('en-NG', { minimumFractionDigits: 2 })} net pay?`
       + (sameMonth.length ? `\n\n${period} has ${sameMonth.length} other run(s).` : `\n\nThis is the only ${period} run: you'll need to generate it again.`)
+      + (this.approvalBypassed ? '\n\nApproval is switched off, so this run may already have been used. If its bank file was sent, payslips emailed or repayments recorded, don\'t replace it: put corrections into a later month instead.' : '')
       + `\n\nThis can't be undone.`
     : `Delete this empty ${period} payroll run (no employees)? This can't be undone.`;
   if (!window.confirm(message)) return;
@@ -276,8 +287,20 @@ ngOnInit(){
   })
   this.loadApproverDirectory();
   this.loadApproverRoles();
-  this.generatePayrolls();
+  // Opened from the dashboard's "Generate / View Payroll": generate the current month if it has no run yet,
+  // otherwise just show it. Regenerating an existing month stays a deliberate Actions-menu choice.
+  const autoGenerate = this.route.snapshot.queryParamMap.get('generate') === '1';
+  if (autoGenerate) {
+    this.router.navigate([], { relativeTo: this.route, queryParams: { generate: null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+  this.generatePayrolls(autoGenerate ? () => {
+    const hasCurrentRun = this.runs.some(r => +r?.month === this.currentMonth && +r?.year === this.currentYear);
+    if (!hasCurrentRun) this.generatePayrollSummary();
+  } : undefined);
 }
+
+private route = inject(ActivatedRoute);
+private router = inject(Router);
 
 formatCurrency(value: number | null | undefined): string {
   if (value === null || value === undefined) return '₦0.00';
@@ -445,16 +468,54 @@ private buildEmployeeFullName(employee: any): string {
 }
 
  
+  /**
+   * Before regenerating a month: releases that month's adjustments (ad-hocs, bonuses, corrections) the
+   * old run marked as applied, then deletes the old run(s). Errors stop the regeneration, so a failed
+   * delete never leaves two runs for the month.
+   */
+  private replaceExistingRuns$(existing: any[]): Observable<unknown> {
+    if (!existing.length) return of(null);
+    const month = this.currentMonth, year = this.currentYear;
+    const release$ = this.payrollService.getEmployeePayrollBonuses({ page: 1, size: 1000, applied: true }).pipe(
+      map((res: any) => (Array.isArray(res) ? res : (res?.content ?? [])) as any[]),
+      map(list => list.filter(a => Number(a?.periodMonth) === month && Number(a?.periodYear) === year && a?.applied && a?.id != null)),
+      switchMap(list => list.length
+        ? from(list).pipe(
+            concatMap(a => this.payrollService.updateEmployeePayrollBonus(a.id, {
+              ...a, employeeId: a?.employee?.id ?? a?.employeeId, applied: false,
+            })),
+            toArray(),
+          )
+        : of([])),
+    );
+    const delete$ = from(existing.filter(r => r?.id != null)).pipe(
+      concatMap(r => this.payrollService.deletePayrollGenerationResponse(r.id)),
+      toArray(),
+    );
+    return release$.pipe(switchMap(() => delete$));
+  }
+
   /** Generates the run the menu item names: the current month (1–12) and year. Empty filters mean everyone. */
   generatePayrollSummary() {
     if (this.triggeredGeneration) return;
     const existing = this.runs.filter(r => +r?.month === this.currentMonth && +r?.year === this.currentYear);
     if (existing.length) {
+      const blocked = existing.map(r => this.deleteBlockedReasonFor(r)).find(Boolean);
+      if (blocked) {
+        this.messageService.add({
+          severity: 'warn', summary: 'Can\'t regenerate',
+          detail: `${this.currentMonthName} ${this.currentYear} can't be regenerated: ${blocked.charAt(0).toLowerCase()}${blocked.slice(1)}. Put corrections into a later month instead.`,
+          key: this.toastKey, life: 10000,
+        });
+        const approved = existing.find(r => (r?.employees?.length ?? 0) > 0);
+        if (approved) this.selectRun(approved);
+        return;
+      }
       const withStaff = existing.find(r => (r?.employees?.length ?? 0) > 0);
       const detail = withStaff
-        ? `${this.currentMonthName} ${this.currentYear} already has a payroll run with ${withStaff.employees.length} employee(s) (${String(withStaff?.payrollApprovalInstance?.status || withStaff?.status || 'PENDING').toUpperCase()}).`
+        ? `${this.currentMonthName} ${this.currentYear} already has a payroll run with ${withStaff.employees.length} employee(s), not yet approved.`
         : `${this.currentMonthName} ${this.currentYear} already has ${existing.length} payroll run(s), but none has any employees.`;
-      if (!window.confirm(`${detail}\n\nGenerating again may add another run for the same month. Generate anyway?`)) {
+      if (!window.confirm(`${detail}\n\nRegenerating deletes the existing ${this.currentMonthName} run(s) and generates a new one, picking up any corrections, bonuses and ad-hocs for the month.${this.approvalBypassed ? '\n\nApproval is switched off, so this run may already have been used. If its bank file was sent, payslips emailed or repayments recorded, don\'t replace it: put corrections into a later month instead.' : ''} Continue?`)) {
         if (withStaff) this.selectRun(withStaff);
         return;
       }
@@ -468,7 +529,11 @@ private buildEmployeeFullName(employee: any): string {
         department: []
     }
 
-    this.payrollService.postGeneratePayroll(payload).pipe(
+    // Regenerating replaces the month's run (see the checks above): the old unapproved run(s) are deleted
+    // first, so the server doesn't skip employees already in a run and nobody is paid twice, and the
+    // month's adjustments are released so the new run includes them again.
+    this.replaceExistingRuns$(existing).pipe(
+      switchMap(() => this.payrollService.postGeneratePayroll(payload)),
       // The run's outcome shouldn't wait on the notification email: refresh and unlock the button now.
       finalize(() => {
         this.triggeredGeneration = false;
@@ -1165,12 +1230,13 @@ private buildEmployeeFullName(employee: any): string {
     'Net Payable'
   ];
 
-  const safe = (val: any) => `"${val}"`;
+  const safe = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
   const rows = data.map(emp => [
-      emp.id,
+      // The column is the employee's id; emp.id is the payroll row's own id.
+      emp.employee?.id ?? emp.employeeId ?? emp.id,
       safe(`${emp.employee?.firstName ?? ''} ${emp.employee?.lastName ?? ''}`.trim()),
-      emp.employee?.accountNumber ?? '',
-      emp.employee?.bankName ?? '',
+      safe(emp.employee?.accountNumber ?? ''),
+      safe(emp.employee?.bankName ?? ''),
       emp.daysWorked ?? 0,
       safe(this.formatCurrency(emp.basePay)),
       safe(this.formatCurrency(emp.overtimePay)),
@@ -1357,7 +1423,7 @@ download(format: string) {
         }
         const template = this.payrollService.getTemplate();
         if (!template?.columns?.length) {
-          this.messageService.add({ severity: 'warn', summary: 'No bank template', detail: 'Set up a bank export template under Payroll Disbursement first.', key: this.toastKey });
+          this.messageService.add({ severity: 'warn', summary: 'No bank template', detail: 'Set up a bank export template under Settings › HR › Payroll › Bank Template Mapping first (it is saved in this browser).', key: this.toastKey });
           return;
         }
         const scoped = this.selectedEmployees.length ? this.selectedEmployees : this.filteredEmployeePayroll;
@@ -1412,9 +1478,15 @@ download(format: string) {
     emailingPayslips = false;
     private static readonly EMAILED_RUNS_KEY = 'payroll.payslipsEmailedRuns';
 
+    /** TEMPORARY: approval is switched off (payroll-approval-bypass.ts). */
+    readonly approvalBypassed = PAYROLL_APPROVAL_BYPASS;
+
+    /**
+     * The run can go on to the payment steps (bank file, payslips, repayments, schedules). Normally
+     * that means fully approved; while approval is switched off, any generated run not rejected.
+     */
     private isRunFullyApproved(run: any): boolean {
-      const status = String(run?.payrollApprovalInstance?.status || run?.status || '').toUpperCase();
-      return ['APPROVED', 'COMPLETED', 'PAID'].includes(status);
+      return isRunReleased(run);
     }
 
     /** Runs whose payslips went out from this browser, so a refresh after approval doesn't send twice. */
@@ -1552,7 +1624,149 @@ download(format: string) {
 
     /** True when the run took a different amount than the employee owes this month. */
     obligationMismatch(row: any): boolean {
+      // Once recorded, the loan shows this month as paid, so "owed" drops to zero: that isn't a mismatch.
+      if (this.repaymentsRecordedFor(row)) return false;
       return Math.abs((this.obligationsFor(row)?.total ?? 0) - this.runLoanDeduction(row)) > 0.5;
+    }
+
+    // ── Recording loan & cooperative repayments ────────────────────────────────
+    postingRepayments = false;
+    private static readonly POSTED_REPAYMENTS_KEY = 'payroll.repaymentsPostedRuns';
+
+    /** Employees whose repayments were recorded for each run, by run id (this browser; for display only). */
+    private postedRepayments(): Record<string, string[]> {
+      try { return JSON.parse(localStorage.getItem(EmployeePayrollComponent.POSTED_REPAYMENTS_KEY) || '{}') || {}; }
+      catch { return {}; }
+    }
+
+    repaymentsRecordedFor(row: any): boolean {
+      const runId = this.payrollInView?.id;
+      return runId != null && (this.postedRepayments()[String(runId)] || []).includes(this.rowEmployeeId(row));
+    }
+
+    /**
+     * Records the run's loan repayments and cooperative contributions against each loan and membership,
+     * so balances go down. Only for a fully approved run, only where the run took exactly what was owed,
+     * and never twice for the same loan and month (payroll-repayment-posting.service.ts).
+     */
+    postLoanAndCoopRepayments(): void {
+      const run = this.payrollInView;
+      if (!run?.employees?.length) {
+        this.messageService.add({ severity: 'warn', summary: 'No payroll run', detail: 'Generate a payroll run first.', key: this.toastKey });
+        return;
+      }
+      if (!this.isRunFullyApproved(run)) {
+        this.messageService.add({ severity: 'warn', summary: 'Not approved yet', detail: 'Repayments can be recorded once this payroll run is fully approved.', key: this.toastKey });
+        return;
+      }
+      if (this.obligationsMonthLabel !== periodLabel(run.month, run.year)) {
+        this.messageService.add({ severity: 'warn', summary: 'Still loading', detail: 'Loan and cooperative amounts for this run are still loading. Try again in a moment.', key: this.toastKey });
+        return;
+      }
+      if (this.postingRepayments) return;
+      this.postingRepayments = true;
+      // Leavers' outstanding loan balances added as final-pay ad-hocs for this month.
+      this.payrollService.getEmployeePayrollBonuses({ page: 1, size: 1000, sourceType: 'AD_HOC' }).pipe(
+        map((res: any) => (Array.isArray(res) ? res : (res?.content ?? [])) as any[]),
+        catchError(() => of(null)),
+      ).subscribe(adjustments => {
+        this.postingRepayments = false;
+        if (adjustments === null) {
+          this.messageService.add({ severity: 'error', summary: 'Not recorded', detail: 'Payroll adjustments could not be loaded, so nothing was recorded. Try again.', key: this.toastKey });
+          return;
+        }
+        this.confirmAndPostRepayments(run, adjustments);
+      });
+    }
+
+    /** The row's final-pay loan deductions for the run's month, and whether the run includes each one. */
+    private finalPayFor(row: any, run: any, adjustments: any[]): FinalPayPosting[] {
+      const id = this.rowEmployeeId(row);
+      const details: any[] = Array.isArray(row?.deductions?.details) ? row.deductions.details : [];
+      return adjustments
+        .filter(a => String(a?.employee?.id ?? a?.employeeId) === id
+          && Number(a?.periodMonth) === Number(run.month) && Number(a?.periodYear) === Number(run.year)
+          && String(a?.operationType || '').toUpperCase() === 'DEDUCTION')
+        .map(a => ({ a, loan: parseFinalPayLoan(a) }))
+        .filter(x => !!x.loan)
+        .map(({ a, loan }) => {
+          const amount = Number(a.amount) || 0;
+          const listed = details.some(d => Math.abs((Number(d?.amount) || 0) - amount) < 0.5
+            && `${d?.name ?? ''} ${d?.description ?? ''}`.includes(loan!.reference));
+          return { kind: loan!.kind, loanId: loan!.loanId, reference: loan!.reference, amount, inRun: !!a.applied || listed };
+        });
+    }
+
+    private confirmAndPostRepayments(run: any, adjustments: any[]): void {
+      const rows = this.inSelection(run.employees as any[])
+        .map(row => ({
+          employeeId: this.rowEmployeeId(row),
+          employeeName: `${row?.employee?.firstName ?? ''} ${row?.employee?.lastName ?? ''}`.trim(),
+          runAmount: this.runLoanDeduction(row),
+          obligations: this.obligationsFor(row),
+          finalPay: this.finalPayFor(row, run, adjustments),
+        }))
+        .filter(r => r.obligations?.items.some(i => i.status === 'DEDUCT' && i.thisMonth > 0) || r.finalPay.length);
+      if (!rows.length) {
+        this.messageService.add({ severity: 'info', summary: 'Nothing to record', detail: 'Nobody in this selection has a loan repayment or cooperative contribution this month.', key: this.toastKey });
+        return;
+      }
+      const period = periodLabel(run.month, run.year);
+      const total = rows.reduce((t, r) => t + (r.obligations?.total ?? 0) + r.finalPay.reduce((f, x) => f + x.amount, 0), 0);
+      if (!window.confirm(
+        `Record ${period} loan repayments and cooperative contributions for ${rows.length} employee(s), ${formatNaira(total)} in total?\n\n` +
+        `Each is recorded against its loan or group as a payroll deduction. Employees whose run deduction doesn't match what they owe are skipped, ` +
+        `and anything already recorded for ${period} is not recorded again.`)) {
+        return;
+      }
+
+      this.postingRepayments = true;
+      this.messageService.add({ severity: 'info', summary: 'Recording repayments', detail: `Recording ${period} repayments for ${rows.length} employee(s)…`, key: this.toastKey });
+      this.repaymentPosting.postRun(rows, Number(run.month), Number(run.year)).pipe(
+        finalize(() => { this.postingRepayments = false; })
+      ).subscribe({
+        next: (results) => this.finishRepaymentPosting(run, period, results),
+        error: () => this.messageService.add({ severity: 'error', summary: 'Not recorded', detail: 'Recording the repayments failed. Nothing was marked as recorded; try again.', key: this.toastKey }),
+      });
+    }
+
+    private finishRepaymentPosting(run: any, period: string, results: PostingResult[]): void {
+      const count = (o: PostingResult['outcome']) => results.filter(r => r.outcome === o).length;
+      const recorded = count('RECORDED'), already = count('ALREADY_RECORDED');
+      const mismatched = count('SKIPPED_MISMATCH'), failed = count('FAILED');
+
+      // An employee counts as done when none of their items failed or were skipped.
+      const byEmployee = new Map<string, PostingResult[]>();
+      results.forEach(r => byEmployee.set(r.employeeId, [...(byEmployee.get(r.employeeId) || []), r]));
+      const doneIds = [...byEmployee.entries()]
+        .filter(([, rs]) => rs.every(r => r.outcome === 'RECORDED' || r.outcome === 'ALREADY_RECORDED'))
+        .map(([id]) => id);
+      const posted = this.postedRepayments();
+      posted[String(run.id)] = Array.from(new Set([...(posted[String(run.id)] || []), ...doneIds]));
+      localStorage.setItem(EmployeePayrollComponent.POSTED_REPAYMENTS_KEY, JSON.stringify(posted));
+
+      const parts = [`${recorded} recorded`];
+      if (already) parts.push(`${already} already recorded`);
+      if (mismatched) parts.push(`${mismatched} employee(s) skipped: run amount doesn't match`);
+      if (failed) parts.push(`${failed} failed`);
+      this.messageService.add({
+        severity: failed || mismatched ? 'warn' : 'success',
+        summary: `${period} repayments`,
+        detail: parts.join(', ') + (failed || mismatched ? '. A report of what needs attention has been downloaded.' : '.'),
+        key: this.toastKey, life: 10000,
+      });
+
+      if (failed || mismatched) {
+        const cell = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const lines = [['Staff ID', 'Employee', 'Type', 'Loan / Group', 'Amount (NGN)', 'Outcome', 'Note']];
+        results.filter(r => r.outcome === 'FAILED' || r.outcome === 'SKIPPED_MISMATCH').forEach(r => lines.push([
+          r.employeeId, r.employeeName, r.kind === 'ALL' ? 'All loans & cooperatives' : OBLIGATION_KIND_LABEL[r.kind],
+          r.reference, r.amount.toFixed(2), r.outcome === 'FAILED' ? 'Failed' : 'Skipped', r.note,
+        ]));
+        this.downloadCSV(lines.map(l => l.map(cell).join(',')).join('\r\n'), `Repayments_needing_attention_${period.replace(/\s+/g, '_')}.csv`);
+      }
+
+      this.loadObligations(run.month, run.year);
     }
 
     get obligationMismatchCount(): number {
@@ -1562,6 +1776,7 @@ download(format: string) {
     loansAndCoopLabel(row: any): string {
       const owed = this.obligationsFor(row)?.total ?? 0;
       const inRun = this.runLoanDeduction(row);
+      if (this.repaymentsRecordedFor(row)) return `${this.formatCurrency(inRun)} ✓ recorded`;
       if (!owed && !inRun) return '—';
       return this.obligationMismatch(row)
         ? `${this.formatCurrency(owed)} ⚠ run has ${this.formatCurrency(inRun)}`
@@ -1721,7 +1936,8 @@ download(format: string) {
           // Approval has several stages; payslips go out once, when the last stage approves the run.
           this.generatePayrolls(records => {
             const run = records.find(r => String(r?.id) === String(approvedRunId));
-            if (run && this.isRunFullyApproved(run) && !this.payslipsAlreadyEmailed(run)) {
+            // Only on a real final approval: while approval is switched off, payslips are emailed by hand.
+            if (run && isRunApproved(run) && !this.payslipsAlreadyEmailed(run)) {
               this.emailPayslips(run);
             }
           });

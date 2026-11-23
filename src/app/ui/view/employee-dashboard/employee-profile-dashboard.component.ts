@@ -246,6 +246,22 @@ export class EmployeeProfileDashboardComponent {
     });
   }
 
+  /** The profile on screen belongs to the signed-in user. */
+  get isOwnProfile(): boolean {
+    const me = sessionStorage.getItem('userid') || localStorage.getItem('userid');
+    const theirs = this.employeeInView?.userId ?? this.employeeInView?.user?.id ?? this.employeeInView?.user?.userId;
+    return !!me && theirs != null && String(theirs) === String(me);
+  }
+
+  /**
+   * Next of kin and guarantor edits are saved straight away only when HR or a supervisor edits
+   * someone else's profile. Changes to your own profile go through Profile Change Requests like
+   * everyone else's.
+   */
+  get relativesDirectMode(): boolean {
+    return this.canManageEmployees && !this.isOwnProfile;
+  }
+
   private resolveCanManageEmployees(): boolean {
     try {
       const basicRole = sessionStorage.getItem('role') || '';
@@ -1298,8 +1314,10 @@ export class EmployeeProfileDashboardComponent {
     this.loadEmployeeRelatives();
     this.messageService.add({
       severity: 'success',
-      summary: 'Request submitted',
-      detail: 'Your next of kin request has been submitted for review.',
+      summary: this.relativesDirectMode ? 'Saved' : 'Request submitted',
+      detail: this.relativesDirectMode
+        ? 'The next of kin change has been saved to the employee record.'
+        : 'Your next of kin request has been submitted. HR will see it under Profile Change Requests.',
       key: 'tl',
     });
   }
@@ -1332,8 +1350,10 @@ export class EmployeeProfileDashboardComponent {
     this.loadEmployeeRelatives();
     this.messageService.add({
       severity: 'success',
-      summary: 'Request submitted',
-      detail: 'Your guarantor request has been submitted for review.',
+      summary: this.relativesDirectMode ? 'Saved' : 'Request submitted',
+      detail: this.relativesDirectMode
+        ? 'The guarantor change has been saved to the employee record.'
+        : 'Your guarantor request has been submitted. HR will see it under Profile Change Requests.',
       key: 'tl',
     });
   }
@@ -1459,7 +1479,8 @@ export class EmployeeProfileDashboardComponent {
       return;
     }
     const resolvedUserId = employee?.userId ?? employee?.user?.id ?? employee?.user?.userId;
-    const username = email;
+    // Same username onboarding gives the account (the part before @), so no second account is made.
+    const username = email.split('@')[0] || email;
     const name = `${employee?.firstName ?? ''} ${employee?.lastName ?? ''}`.trim();
     const newPassword = generateTemporaryPassword();
     this.resendingCredentials = true;
@@ -1478,7 +1499,7 @@ export class EmployeeProfileDashboardComponent {
               next: (userData: any) => {
                 const existingUserId = userData?.id ?? userData?.userId;
                 if (existingUserId) this.employeeInView.userId = existingUserId;
-                this.authenticationService.resetPasswordByAdmin(username, newPassword).subscribe({
+                this.authenticationService.resetPasswordByAdmin(email, newPassword).subscribe({
                   next: () => this.dispatchOnboardingEmail(employee, name, username, newPassword),
                   error: (e: any) => {
                     this.resendingCredentials = false;
@@ -1500,7 +1521,7 @@ export class EmployeeProfileDashboardComponent {
       return;
     }
 
-    this.authenticationService.resetPasswordByAdmin(username, newPassword).subscribe({
+    this.authenticationService.resetPasswordByAdmin(email, newPassword).subscribe({
       next: () => this.dispatchOnboardingEmail(employee, name, username, newPassword),
       error: (err: any) => {
         this.resendingCredentials = false;
@@ -1517,15 +1538,14 @@ export class EmployeeProfileDashboardComponent {
     const url = buildOnboardingLink(employee.id, expiresAt);
     const subject = `${companyName} — Your Onboarding Credentials`;
     const htmlBody = buildOnboardingEmailHtml({ name, username, password, url, companyName, hrEmail, expiresAt });
-    this.employeeService.sendNotificationEmail(employee.email, subject, htmlBody).subscribe({
-      next: () => {
-        this.resendingCredentials = false;
-        this.messageService.add({ severity: 'success', summary: 'Sent', detail: 'Onboarding credentials sent successfully.', key: 'tl', life: 3000 });
-      },
-      error: () => {
-        this.resendingCredentials = false;
-        this.messageService.add({ severity: 'warn', summary: 'Email Failed', detail: 'Credentials set but email could not be delivered.', key: 'tl', life: 6000 });
+    this.employeeService.sendNotificationEmailToAll([employee?.workEmail, employee?.email], subject, htmlBody).subscribe(({ sent, failed }) => {
+      this.resendingCredentials = false;
+      if (!sent.length) {
+        this.messageService.add({ severity: 'warn', summary: 'Email Failed', detail: `Password was reset, but the email to ${failed.join(' and ') || 'the employee'} could not be sent. Username: ${username}, password: ${password}`, key: 'tl', sticky: true });
+        return;
       }
+      this.messageService.add({ severity: failed.length ? 'warn' : 'success', summary: 'Sent',
+        detail: `Onboarding credentials sent to ${sent.join(' and ')}.` + (failed.length ? ` Could not send to ${failed.join(', ')}.` : ''), key: 'tl', life: 5000 });
     });
   }
 

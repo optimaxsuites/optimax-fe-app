@@ -1,4 +1,9 @@
 <div class="disb-page">
+<!-- TEMPORARY: approval switched off (payroll-approval-bypass.ts) -->
+<div *ngIf="approvalBypassed" style="margin:8px 16px;padding:10px 14px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:8px;font-size:13px;">
+  <strong>Payroll approval is temporarily switched off.</strong>
+  Generated runs can go straight to disbursement, payslips and repayments while the approval workflow is being fixed.
+</div>
   <!-- Toast -->
   <div class="disb-toast" *ngIf="showToast" [class.disb-toast--success]="toastType==='success'" [class.disb-toast--error]="toastType==='error'">
     <i class="fas" [class.fa-check-circle]="toastType==='success'" [class.fa-exclamation-circle]="toastType==='error'" [class.fa-info-circle]="toastType==='info'"></i>

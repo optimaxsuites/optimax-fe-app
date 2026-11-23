@@ -82,6 +82,7 @@ import { ScheduledInterviewComponent } from './ui/view/recruitment/scheduled-int
 import { NavTabComponent } from './ui/shared-component/view/nav-tab/nav-tab.component';
 import { SideModalComponent } from './ui/shared-component/view/side-modal/side-modal.component';
 import { LargeSideModalComponent } from './ui/shared-component/view/large-side-modal/large-side-modal.component';
+import { PayrollBackLinkComponent } from './ui/shared-component/view/payroll-back-link/payroll-back-link.component';
 import { ModalComponent } from './ui/shared-component/view/modal/modal.component';
 import { BackButtonModule } from './ui/shared-component/view/back-button/back-button.module';
 import { ButtonComponent } from './ui/shared-component/view/button/button.component';
@@ -441,6 +442,7 @@ import { PayrollCorrectionComponent } from './ui/view/payroll/payroll-correction
     CommonModule,
     AppHrRoutingModule,
     LargeSideModalComponent,
+    PayrollBackLinkComponent,
     FormsModule,
     ReactiveFormsModule,
     TableComponent,

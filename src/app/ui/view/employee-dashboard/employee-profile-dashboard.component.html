@@ -416,6 +416,21 @@
             </div>
             <ng-template #noDeductions><p class="ep-empty">None</p></ng-template>
           </div>
+          <!-- Bonuses and overtime are paid only in the months they apply, so they're listed but not counted in gross or net pay above. -->
+          <div *ngIf="salaryStructure?.bonuses?.length" class="ep-list-block">
+            <p class="ep-list-title">Bonuses</p>
+            <div class="ep-list-stack">
+              <p *ngFor="let b of salaryStructure!.bonuses">{{ (getBonusName(b.typeId) | async) }}: {{ b.amount | currency:'NGN' }}</p>
+            </div>
+          </div>
+          <div *ngIf="salaryStructure?.overtime?.length" class="ep-list-block">
+            <p class="ep-list-title">Overtime</p>
+            <div class="ep-list-stack">
+              <p *ngFor="let o of salaryStructure!.overtime">
+                {{ (getOvertimeName(o.typeId) | async) }}: {{ o.amount | currency:'NGN' }}/hr<span *ngIf="o.raw?.maxHours"> (max {{ o.raw.maxHours }} hrs)</span>
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -600,7 +615,7 @@
     [employee]="employeeInView"
     [nokRecord]="selectedNokRecord"
     [changeType]="nokChangeType"
-    [adminDirectMode]="canManageEmployees"
+    [adminDirectMode]="relativesDirectMode"
     (requestSubmitted)="onNokChangeRequestSubmitted($event)"
   ></app-nok-change-request>
 </app-modal>
@@ -610,7 +625,7 @@
     [employee]="employeeInView"
     [guarantorRecord]="selectedGuarantorRecord"
     [changeType]="guarantorChangeType"
-    [adminDirectMode]="canManageEmployees"
+    [adminDirectMode]="relativesDirectMode"
     (requestSubmitted)="onGuarantorChangeRequestSubmitted($event)"
   ></app-guarantor-change-request>
 </app-modal>

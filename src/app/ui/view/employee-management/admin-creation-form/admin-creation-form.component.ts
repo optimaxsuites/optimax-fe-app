@@ -662,7 +662,12 @@ private setProbationValidators(): void {
     next: (existingUser) => {
       const existingId = existingUser?.id ?? existingUser?.userId;
       if (existingId) {
-        this.persistEmployeeWithUser(newEmployee, existingId, hasOptiMaxAccess, shouldRedirect, username, password);
+        // The account already exists, so give it the new password; otherwise the email would carry a
+        // password that doesn't work.
+        this.authenticationService.resetPasswordByAdmin(resolvedEmail, password).subscribe({
+          next: () => this.persistEmployeeWithUser(newEmployee, existingId, hasOptiMaxAccess, shouldRedirect, username, password),
+          error: () => this.persistEmployeeWithUser(newEmployee, existingId, hasOptiMaxAccess, shouldRedirect, '', ''),
+        });
       } else {
         createUserThenPersist();
       }
@@ -709,7 +714,9 @@ private setProbationValidators(): void {
             })
           });
         } else {
-          this.finalizeEmployeeCreation(data, shouldRedirect, { message: 'Employee added successfully!' });
+          // A login account is created either way, so the employee still gets their credentials and
+          // onboarding link.
+          this.finalizeEmployeeCreation(data, shouldRedirect, { username, password, message: 'Employee added successfully!' });
         }
       },
       error: (err) => {
@@ -759,14 +766,22 @@ private setProbationValidators(): void {
       this.showPendingPassword = false;
     };
 
-    if (!data.email) {
+    // Work and personal email both get it (each only once).
+    const recipients = [data.workEmail || this.basicForm.get('workemail')?.value, data.email || this.basicForm.get('email')?.value];
+    if (!recipients.some(r => String(r || '').trim())) {
       showCredentials();
       return;
     }
     const subject = `${companyName} — Your Onboarding Credentials`;
     const htmlBody = buildOnboardingEmailHtml({ ...credentials, url, companyName, hrEmail, expiresAt });
-    this.employeeService.sendNotificationEmail(data.email, subject, htmlBody).subscribe({
-      error: () => showCredentials()
+    this.employeeService.sendNotificationEmailToAll(recipients, subject, htmlBody).subscribe(({ sent, failed }) => {
+      if (!sent.length) {
+        showCredentials();
+        this.messageService.add({ severity: 'warn', summary: 'Email failed', detail: `Credentials could not be emailed to ${failed.join(' or ')}. They are shown on screen to pass on.`, key: 'tl', life: 6000 });
+        return;
+      }
+      this.messageService.add({ severity: failed.length ? 'warn' : 'success', summary: 'Credentials sent',
+        detail: `Login details sent to ${sent.join(' and ')}.` + (failed.length ? ` Could not send to ${failed.join(', ')}.` : ''), key: 'tl', life: 5000 });
     });
   }
 

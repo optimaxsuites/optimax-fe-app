@@ -381,10 +381,13 @@ export class LeaveRequestComponent implements OnInit {
     });
 
     // Find employee's balance for this leave type
-    const employeeBalance = this.leaveBalances.find(
+    // Compare as strings: balances are created with employeeId as a string, and the server may echo ids
+    // as numbers or nest them (employee: {id}), so strict === missed real balances.
+    const empId = this.selectedEmployee?.id;
+    const employeeBalance = empId == null ? undefined : this.leaveBalances.find(
       (balance) =>
-        balance.employee === this.selectedEmployee?.id &&
-        balance.leaveTypeId === leaveTypeId,
+        String(balance.employee?.id ?? balance.employee ?? balance.employeeId) === String(empId) &&
+        String(balance.leaveTypeId ?? balance.leaveType?.id) === String(leaveTypeId),
     );
 
     if (!employeeBalance) {
@@ -477,17 +480,14 @@ export class LeaveRequestComponent implements OnInit {
               });
               this.closeActionModal();
               this.loadData();
-              const mailEmployeeId = payload.createdBy;
-              const mailEmployee = this.allEmployees.find(
-                (emp) =>
-                  emp.user?.userId === mailEmployeeId ||
-                  emp.id === mailEmployeeId,
-              );
+              const mailEmployee = request._linkedEmployee;
+              if (!mailEmployee?.email) return;
+              const leaveTypeName = request.leaveType?.name || 'Leave';
               const mailBody = {
                 name:
-                  `${mailEmployee?.firstName} ${mailEmployee?.lastName}` ||
+                  `${mailEmployee.firstName ?? ''} ${mailEmployee.lastName ?? ''}`.trim() ||
                   'there',
-                recieverEmail: mailEmployee?.email,
+                recieverEmail: mailEmployee.email,
                 subject: `Leave Request Approved`,
                 body: `
   <div style="font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
@@ -500,9 +500,9 @@ export class LeaveRequestComponent implements OnInit {
     </p>
 
     <ul>
-      <li><strong>Leave Type:</strong> ${payload.leaveTypeId}</li>
-      <li><strong>Start Date:</strong> ${payload.startDate}</li>
-      <li><strong>End Date:</strong> ${payload.endDate}</li>
+      <li><strong>Leave Type:</strong> ${leaveTypeName}</li>
+      <li><strong>Start Date:</strong> ${this.extractDate(payload.startDate)}</li>
+      <li><strong>End Date:</strong> ${this.extractDate(payload.endDate)}</li>
       <li><strong>Total Days:</strong> ${payload.totalDays}</li>
       <li><strong>Status:</strong> <span style="color:green;">APPROVED</span></li>
     </ul>
@@ -603,13 +603,11 @@ export class LeaveRequestComponent implements OnInit {
         });
         this.closeActionModal();
         this.loadData();
-        const mailEmployeeId = payload.createdBy;
-        const mailEmployee = this.allEmployees.find(
-          (emp) =>
-            emp.user?.userId === mailEmployeeId || emp.id === mailEmployeeId,
-        );
+        const mailEmployee = request._linkedEmployee;
+        if (!mailEmployee?.email) return;
+        const leaveTypeName = request.leaveType?.name || 'Leave';
         const mailBody = {
-          name: `${mailEmployee.firstName} ${mailEmployee.lastName}` || 'there',
+          name: `${mailEmployee.firstName ?? ''} ${mailEmployee.lastName ?? ''}`.trim() || 'there',
           recieverEmail: mailEmployee.email,
           subject: `Leave Request Rejected`,
           body: `
@@ -623,9 +621,9 @@ export class LeaveRequestComponent implements OnInit {
     </p>
 
     <ul>
-      <li><strong>Leave Type:</strong> ${payload.leaveTypeId}</li>
-      <li><strong>Start Date:</strong> ${payload.startDate}</li>
-      <li><strong>End Date:</strong> ${payload.endDate}</li>
+      <li><strong>Leave Type:</strong> ${leaveTypeName}</li>
+      <li><strong>Start Date:</strong> ${this.extractDate(payload.startDate)}</li>
+      <li><strong>End Date:</strong> ${this.extractDate(payload.endDate)}</li>
       <li><strong>Total Days:</strong> ${payload.totalDays}</li>
       <li><strong>Status:</strong> <span style="color:red;">REJECTED</span></li>
       <li><strong>Admin Comment:</strong> ${payload.adminComment || 'N/A'}</li>

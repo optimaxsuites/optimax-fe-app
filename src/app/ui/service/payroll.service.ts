@@ -257,9 +257,16 @@ generateCSV(employees: EmployeePayroll[], template: BankExportTemplate): string 
     return row;
   });
 
-  const headers = template.includeHeader ? template.columns.map(c => c.header) : [];
-  const csvRows = rows.map(r => 
-    template.columns.map(c => r[c.header]).join(template.delimiter)
+  // Quote any value holding the delimiter, a quote or a line break (e.g. "Doe, Jr" or
+  // "First Bank of Nigeria, Plc"), otherwise it splits into extra columns in the bank upload.
+  const d = template.delimiter;
+  const esc = (v: any): string => {
+    const t = v == null ? '' : String(v);
+    return t.includes(d) || /["\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const headers = template.includeHeader ? template.columns.map(c => esc(c.header)) : [];
+  const csvRows = rows.map(r =>
+    template.columns.map(c => esc(r[c.header])).join(d)
   );
 
   return template.includeHeader 

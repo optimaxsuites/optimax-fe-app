@@ -4,6 +4,7 @@ import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
 import { catchError, map, switchMap, tap } from 'rxjs/operators';
 import { environment } from '../shared-component/environments/environment';
 import { MailNotificationService } from './mailNotification.service';
+import { EmployeeService } from './employee.service';
 import {
   ProfileChangeRequestDTO,
   ProfileChangeRequestFilter,
@@ -25,14 +26,16 @@ export class ProfileChangeRequestService {
 
   constructor(
     private http: HttpClient,
-    private mailNotificationService: MailNotificationService
+    private mailNotificationService: MailNotificationService,
+    private employeeService: EmployeeService
   ) {
     this.loadRequestsFromStorage();
   }
 
   /**
    * Submit a new profile change request.
-   * Uses backend first, with localStorage fallback while rollout stabilizes.
+   * A failed save is reported as an error. It used to be kept only in this browser's storage and
+   * shown as "submitted", so HR never saw it on the dashboard.
    */
   submitProfileChangeRequest(request: ProfileChangeRequestDTO): Observable<ProfileChangeRequestDTO> {
     const preparedRequest = this.prepareLocalRequest(request);
@@ -42,8 +45,7 @@ export class ProfileChangeRequestService {
       tap((savedRequest) => this.upsertRequest(savedRequest)),
       catchError((error) => {
         console.error('Error submitting profile change request to backend:', error);
-        this.upsertRequest(preparedRequest);
-        return of(preparedRequest);
+        return throwError(() => error);
       })
     );
   }
@@ -52,7 +54,7 @@ export class ProfileChangeRequestService {
    * Get all profile change requests with optional filtering
    */
   getProfileChangeRequests(filter?: ProfileChangeRequestFilter): Observable<ProfileChangeRequestDTO[]> {
-    return this.http.get<any>(`${this.baseUrl}?page=1&size=100`).pipe(
+    return this.http.get<any>(`${this.baseUrl}?page=1&size=1000`).pipe(
       map((response) => this.normalizeRequestListResponse(response)),
       map((requests) => this.applyFilter(requests, filter)),
       tap((requests) => this.replaceOrMergeRequests(requests, filter)),
@@ -120,30 +122,107 @@ export class ProfileChangeRequestService {
     }
   }
 
+/** fieldName -> requested value, as entered on the change request. */
+private requestedValues(request: ProfileChangeRequestDTO): Record<string, any> {
+  const out: Record<string, any> = {};
+  (request.request || []).forEach((change) => { out[change.fieldName] = change.value; });
+  return out;
+}
+
+private requestedRecordId(request: ProfileChangeRequestDTO, record: any): number | null {
+  const fromChanges = (request.request || []).find((c) => c.fieldName?.toLowerCase() === 'id');
+  const id = record?.id ?? fromChanges?.value ?? fromChanges?.oldValue;
+  return id != null && id !== '' ? Number(id) : null;
+}
+
+/**
+ * Applies an approved next-of-kin request with the same endpoints and payload as the admin's direct
+ * add / edit / delete. Before, "new" requests were approved without creating anything, and "change"
+ * requests posted a payload that dropped the relationship and date of birth.
+ */
 applyNokChangesToEmployee(request: ProfileChangeRequestDTO, record: any): Observable<any> {
   const nokBaseUrl = `${environment.apiBaseUrl}/x/api/v2/hr/nextOfKins`;
+  const v = this.requestedValues(request);
+  const dto = {
+    fullName: v['fullName'],
+    email: v['email'] || null,
+    phone: v['phone'] || null,
+    address: v['address'] || null,
+    relationship: v['relationship'] || null,
+    DOB: v['DOB'] || null,
+    emergencyContact: v['emergencyContact'] === true || v['emergencyContact'] === 'YES' ? 'YES' : 'NO',
+    employeeId: request.employeeId,
+  };
+  const id = this.requestedRecordId(request, record);
 
   switch (record.type) {
+    case 'new': {
+      const fd = new FormData();
+      fd.append('nextOfKinDTO', new Blob([JSON.stringify(dto)], { type: 'application/json' }));
+      return this.http.post<any>(nokBaseUrl, fd);
+    }
     case 'change':
-      return this.http.get<any>(`${nokBaseUrl}/${record.id}`).pipe(
-        map((response) => response?.data ?? response?.result ?? response),
-        map((fetchedRecord) => this.buildUpdatedNOKPayload(fetchedRecord, request)),
-        switchMap((payload) => this.http.post<any>(nokBaseUrl, this.toNOKFormData(payload)))
-      );
+      if (id == null) return throwError(() => new Error('The next of kin record to change was not found'));
+      return this.http.put<any>(`${nokBaseUrl}/${id}`, dto);
 
     case 'delete':
-      return this.http.delete<any>(`${nokBaseUrl}/${record.id}`).pipe();
+      if (id == null) return throwError(() => new Error('The next of kin record to delete was not found'));
+      return this.http.delete<any>(`${nokBaseUrl}/${id}`);
 
-    default: 
-      console.warn('Unsupported NOK change type:', record.type);
-      return of(null);
+    default:
+      return throwError(() => new Error(`Unsupported next of kin change type: ${record.type}`));
   }
 }
 
+/**
+ * Applies an approved guarantor request (it used to only read the employee, so approving changed nothing).
+ * Mirrors the admin's direct add / edit / delete in GuarantorChangeRequestComponent.
+ */
 applyGuarantorChangesToEmployee(request: ProfileChangeRequestDTO, record: any): Observable<any> {
-  return this.http.get<any>(`${this.employeesUrl}/${request.employeeId}`).pipe()
+  const guarantorUrl = `${environment.apiBaseUrl}/x/api/v2/hr/guarantors`;
+  const v = this.requestedValues(request);
+  const dto = {
+    fullName: v['fullName'],
+    email: v['email'] || null,
+    phone: v['phone'] || null,
+    address: v['address'] || null,
+    relationship: v['relationship'] || null,
+    yearsKnown: v['yearsKnown'] || null,
+    employeeId: request.employeeId,
+  };
 
-
+  switch (record.type) {
+    case 'new': {
+      const fd = new FormData();
+      fd.append('guarantor', new Blob([JSON.stringify(dto)], { type: 'application/json' }));
+      return this.http.post<any>(guarantorUrl, fd);
+    }
+    case 'change': {
+      const knownId = this.requestedRecordId(request, record);
+      if (knownId != null) return this.http.put<any>(`${guarantorUrl}/${knownId}`, dto);
+      // Edit requests don't carry the guarantor id: find the employee's guarantor by its current name.
+      const oldName = (request.request || []).find((c) => c.fieldName === 'fullName')?.oldValue;
+      return this.http.get<any>(`${guarantorUrl}/getGuarantorByEmployeeId/${request.employeeId}`).pipe(
+        map((res) => {
+          const raw = res?.data ?? res?.content ?? res;
+          return Array.isArray(raw) ? raw : raw ? [raw] : [];
+        }),
+        switchMap((list: any[]) => {
+          const match = list.find((g) => String(g?.fullName ?? '').trim().toLowerCase() === String(oldName ?? '').trim().toLowerCase())
+            ?? (list.length === 1 ? list[0] : null);
+          if (!match?.id) return throwError(() => new Error('The guarantor record to change was not found'));
+          return this.http.put<any>(`${guarantorUrl}/${match.id}`, dto);
+        })
+      );
+    }
+    case 'delete': {
+      const id = this.requestedRecordId(request, record);
+      if (id == null) return throwError(() => new Error('The guarantor record to delete was not found'));
+      return this.http.delete<any>(`${guarantorUrl}/${id}`);
+    }
+    default:
+      return throwError(() => new Error(`Unsupported guarantor change type: ${record.type}`));
+  }
 }
 
   /**
@@ -420,7 +499,9 @@ applyGuarantorChangesToEmployee(request: ProfileChangeRequestDTO, record: any): 
       map((employee) => this.buildUpdatedEmployeePayload(employee, request)),
       switchMap((employeePayload) =>
         this.http.put<any>(`${this.employeesUrl}/${employeePayload.id}`, employeePayload)
-      )
+      ),
+      // The cached employee list (payroll bank export, employee list) would otherwise keep the old details.
+      tap(() => this.employeeService.markEmployeesStale())
     );
   }
 
@@ -434,7 +515,14 @@ applyGuarantorChangesToEmployee(request: ProfileChangeRequestDTO, record: any): 
       updatedEmployee[change.fieldName] = change.value;
     });
 
-    return this.normalizeEmployeePayloadForUpdate(updatedEmployee);
+    // Keep the employee's other plain fields (staff number, bank sort code, …): the normalized payload
+    // alone omitted them, so approving e.g. a bank change could blank them on the employee record.
+    // Nested objects stay out; they are sent as the *Id fields of the normalized payload.
+    const scalars: any = {};
+    Object.entries(updatedEmployee).forEach(([key, value]) => {
+      if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) scalars[key] = value;
+    });
+    return { ...scalars, ...this.normalizeEmployeePayloadForUpdate(updatedEmployee) };
   }
 
   private buildUpdatedNOKPayload(record: any, request: ProfileChangeRequestDTO): any {
