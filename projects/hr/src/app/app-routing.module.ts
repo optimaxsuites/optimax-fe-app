@@ -72,6 +72,8 @@ import { PayrollCorrectionComponent } from './ui/view/payroll/payroll-correction
 import { EmployeeHistoryComponent } from './ui/view/attendance/admin/employee-history/employee-history.component';
 
 const DEFAULT_LOAN_ROUTE = 'loan/uu';
+/** Where the app opens, and where unknown URLs land. Old loan-dashboard links still go to DEFAULT_LOAN_ROUTE. */
+const DEFAULT_HOME_ROUTE = 'payroll/uu';
 
 const routes: Routes = [
   // Attendance Routes - Specific paths must come BEFORE parameterized paths
@@ -107,7 +109,7 @@ const routes: Routes = [
 
   {
     path: '',
-    redirectTo: DEFAULT_LOAN_ROUTE,
+    redirectTo: DEFAULT_HOME_ROUTE,
     pathMatch: 'full',
   },
   // {
@@ -583,8 +585,13 @@ const routes: Routes = [
     component: PreOnboardingFormComponent,
   },
   {
+    // The directory's "Employee change requests" button and the sidebar link use this path.
+    path: 'admin/hr/profile-change-requests/:uuid',
+    component: ProfileChangeRequestsComponent,
+  },
+  {
     path: '**',
-    redirectTo: DEFAULT_LOAN_ROUTE,
+    redirectTo: DEFAULT_HOME_ROUTE,
   },
 ];
 
