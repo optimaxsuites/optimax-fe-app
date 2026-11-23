@@ -200,7 +200,7 @@ export class SalaryComponent implements OnInit {
           this.showAllowanceAdd = false;
           this.toast('success', 'Allowance added.');
         },
-        error: () => this.toast('error', 'Failed to add allowance.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to add allowance', e)),
       });
     } else {
       this.allowances = [...this.allowances, { ...payload, id: null }];
@@ -216,7 +216,7 @@ export class SalaryComponent implements OnInit {
           this.allowances = this.allowances.filter((_, i) => i !== index);
           this.toast('success', 'Allowance removed.');
         },
-        error: () => this.toast('error', 'Failed to remove allowance.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to remove allowance', e)),
       });
     } else {
       this.allowances = this.allowances.filter((_, i) => i !== index);
@@ -249,7 +249,7 @@ export class SalaryComponent implements OnInit {
           this.cancelEditAllowance();
           this.toast('success', 'Allowance updated.');
         },
-        error: () => this.toast('error', 'Failed to update allowance.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to update allowance', e)),
       });
     } else {
       this.allowances = this.allowances.map((a, i) => i === index ? { ...a, amount: newAmount } : a);
@@ -283,7 +283,7 @@ export class SalaryComponent implements OnInit {
           this.cancelEditDeduction();
           this.toast('success', 'Deduction updated.');
         },
-        error: () => this.toast('error', 'Failed to update deduction.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to update deduction', e)),
       });
     } else {
       this.deductions = this.deductions.map((d, i) => i === index ? { ...d, amount: newAmount } : d);
@@ -308,7 +308,7 @@ export class SalaryComponent implements OnInit {
           this.showDeductionAdd = false;
           this.toast('success', 'Deduction added.');
         },
-        error: () => this.toast('error', 'Failed to add deduction.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to add deduction', e)),
       });
     } else {
       this.deductions = [...this.deductions, { ...payload, id: null }];
@@ -324,7 +324,7 @@ export class SalaryComponent implements OnInit {
           this.deductions = this.deductions.filter((_, i) => i !== index);
           this.toast('success', 'Deduction removed.');
         },
-        error: () => this.toast('error', 'Failed to remove deduction.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to remove deduction', e)),
       });
     } else {
       this.deductions = this.deductions.filter((_, i) => i !== index);
@@ -348,7 +348,7 @@ export class SalaryComponent implements OnInit {
           this.showBonusAdd = false;
           this.toast('success', 'Bonus added.');
         },
-        error: () => this.toast('error', 'Failed to add bonus.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to add bonus', e)),
       });
     } else {
       this.bonuses = [...this.bonuses, { ...payload, id: null }];
@@ -364,7 +364,7 @@ export class SalaryComponent implements OnInit {
           this.bonuses = this.bonuses.filter((_, i) => i !== index);
           this.toast('success', 'Bonus removed.');
         },
-        error: () => this.toast('error', 'Failed to remove bonus.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to remove bonus', e)),
       });
     } else {
       this.bonuses = this.bonuses.filter((_, i) => i !== index);
@@ -388,7 +388,7 @@ export class SalaryComponent implements OnInit {
           this.showOvertimeAdd = false;
           this.toast('success', 'Overtime added.');
         },
-        error: () => this.toast('error', 'Failed to add overtime.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to add overtime', e)),
       });
     } else {
       this.overtimes = [...this.overtimes, { ...payload, id: null }];
@@ -404,7 +404,7 @@ export class SalaryComponent implements OnInit {
           this.overtimes = this.overtimes.filter((_, i) => i !== index);
           this.toast('success', 'Overtime removed.');
         },
-        error: () => this.toast('error', 'Failed to remove overtime.'),
+        error: (e: unknown) => this.toast('error', this.failure('Failed to remove overtime', e)),
       });
     } else {
       this.overtimes = this.overtimes.filter((_, i) => i !== index);
@@ -543,7 +543,7 @@ export class SalaryComponent implements OnInit {
             this.salaryStructure = this.salaryStructure.filter(s => s.id !== salary.id);
             this.toast('success', `Salary for ${this.getLevelName(salary.levelId)} removed.`);
           },
-          error: () => this.toast('error', 'Failed to delete salary structure.'),
+          error: (e: unknown) => this.toast('error', this.failure('Failed to delete salary structure', e)),
         });
       },
     });
@@ -594,6 +594,12 @@ export class SalaryComponent implements OnInit {
   }
 
   private toast(severity: 'success' | 'error', detail: string) {
-    this.messageService.add({ severity, summary: severity === 'success' ? 'Success' : 'Error', detail, key: 'tl', life: 3000 });
+    this.messageService.add({ severity, summary: severity === 'success' ? 'Success' : 'Error', detail, key: 'tl', life: severity === 'error' ? 8000 : 3000 });
+  }
+
+  /** "Failed to add bonus: <server's reason>", so a refusal says why instead of just failing. */
+  private failure(action: string, err: unknown): string {
+    const reason = typeof err === 'string' ? err : (err as any)?.error?.message || (err as any)?.message || '';
+    return reason ? `${action}: ${reason}` : `${action}.`;
   }
 }

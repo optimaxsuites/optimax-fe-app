@@ -222,14 +222,16 @@ export class SalaryService {
         errorMessage = `Error: ${error.error.message}`;
       } else {
         // Server-side error
+        // error.error can be null or a plain string, depending on the endpoint.
+        const serverMessage = typeof error.error === 'string' ? error.error : error.error?.message;
         if (error.status === 500) {
-          errorMessage = 'Server error: ' + error.error.message || 'Check form details and try again.';
+          errorMessage = serverMessage ? `Server error: ${serverMessage}` : 'Server error. Check form details and try again.';
         } else if (error.status === 404) {
           errorMessage = 'Resource not found. Please try again.';
         } else if (error.status === 0) {
           errorMessage = 'Unable to connect to the server. Please check your internet connection.';
         } else {
-          errorMessage = error.error.message || 'An unexpected error occurred.';
+          errorMessage = serverMessage || `Request failed (${error.status}).`;
         }
       }
       return throwError(() => errorMessage);
