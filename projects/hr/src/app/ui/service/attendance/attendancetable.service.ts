@@ -713,7 +713,17 @@ export class AttendancetableService {
   // ────────────────────────────────────────────────────────────
 
   private handleFetchSuccess(res: any): void {
-    const mapped = (res.content ?? [])
+    // The records normally arrive as a page ({ content: [...] }). Accept a plain array or a { data } wrapper
+    // too, and say so in the console when none of those match, rather than silently showing an empty screen.
+    const rows: any[] = Array.isArray(res) ? res
+      : Array.isArray(res?.content) ? res.content
+      : Array.isArray(res?.data) ? res.data
+      : Array.isArray(res?.data?.content) ? res.data.content
+      : [];
+    if (!rows.length && res && !Array.isArray(res) && !Array.isArray(res?.content)) {
+      console.warn('Attendance records: unexpected response shape from the server', res);
+    }
+    const mapped = rows
       .map((r: any) => this.enrichRecordMetrics(this.mapApiRecord(r)))
       .filter((r: AttendanceTableRecord) => this.shouldIncludeRecord(r));
 
