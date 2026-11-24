@@ -191,6 +191,20 @@ export class AttendancetableService {
     this.load('fetchByDateRange', `${API_ENDPOINTS.RECORDS_BY_RANGE()}?from=${from}&to=${to}&page=${page}&size=${size}`);
   }
 
+  /**
+   * The last `days` days of records, today included. "All records" only returns the first page (100),
+   * and once there are more than that, recent days fall outside it, so screens that show what's
+   * happening now ask by date instead. `to` is tomorrow in case the server treats it as exclusive.
+   */
+  fetchRecent(days: number = 30, size: number = 1000): void {
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return toLocalDateString(d);
+    };
+    this.fetchByDateRange(day(-days), day(1), 1, size);
+  }
+
   fetchByEmployee(employeeId: string, page: number = 1, size: number = 100): void {
     this.load('fetchByEmployee', API_ENDPOINTS.RECORD_BY_EMPLOYEE(employeeId) + `?page=${page}&size=${size}`);
   }

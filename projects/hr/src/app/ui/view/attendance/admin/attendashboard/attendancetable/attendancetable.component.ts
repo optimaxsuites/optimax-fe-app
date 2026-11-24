@@ -393,8 +393,8 @@ onFiltersChange(filters: any) {
   const hasOtherFilters = filters.id || filters.employee || filters.department || filters.status;
 
   if (!filters.dateFrom && !filters.dateTo && !hasOtherFilters) {
-    // No filters at all — reload fresh from API with pagination
-    this.attendancetableService.fetchAllRecords(this.currentPage, this.pageSize);
+    // No filters at all: reload the recent records, the same as the dashboard does on load.
+    this.attendancetableService.fetchRecent();
     return;
   }
 

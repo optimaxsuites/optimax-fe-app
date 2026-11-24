@@ -68,7 +68,7 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
 
   ngOnInit(): void {
     this.loadDashboardData();
-    this.attendanceService.fetchAllRecords();
+    this.attendanceService.fetchRecent();
 
     this.attendanceService.attendance$
       .pipe(takeUntil(this.destroy$))
@@ -115,7 +115,7 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: () => {
-          this.attendanceService.fetchAllRecords();
+          this.attendanceService.fetchRecent();
           this.correctionRequestService.loadPendingApprovals();
           this.loadDashboardData();
         },
@@ -141,7 +141,7 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
   }
 
   refreshData(): void {
-    this.attendanceService.fetchAllRecords();
+    this.attendanceService.fetchRecent();
     this.loadDashboardData();
   }
 
