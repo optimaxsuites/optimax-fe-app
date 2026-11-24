@@ -68,16 +68,26 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
 
   ngOnInit(): void {
     this.loadDashboardData();
-    this.fetchTodaysRecords();
+    this.attendanceService.fetchAllRecords();
 
     this.attendanceService.attendance$
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (data) => {
           this.attendance = data;
-          const today = this.formatDateLocal(new Date());
-          const todaysData = data.filter(r => r.date ? this.formatDateLocal(r.date) === today : false);
-          this.filteredAttendance = todaysData;
+          // This list is also the table's [externalFilters], so whatever is set here replaces the table.
+          // It used to be today's records only, which emptied the table (right after it had drawn the
+          // records) whenever nobody had clocked in today. Now: a selected card keeps filtering; otherwise
+          // today's records if there are any, else everything, the same rule as the table's own reset.
+          if (this.activeCard === 'PENDING_APPROVAL') {
+            this.filterByPendingApproval();
+          } else if (this.activeCard) {
+            this.filterByStatus(this.activeCard as 'PRESENT' | 'LATE' | 'ABSENT');
+          } else {
+            const today = this.formatDateLocal(new Date());
+            const todaysData = data.filter(r => r.date ? this.formatDateLocal(new Date(r.date)) === today : false);
+            this.filteredAttendance = todaysData.length ? todaysData : data;
+          }
           this.calculateDashboardData();
         },
         error: (err) => {
@@ -105,7 +115,7 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: () => {
-          this.fetchTodaysRecords();
+          this.attendanceService.fetchAllRecords();
           this.correctionRequestService.loadPendingApprovals();
           this.loadDashboardData();
         },
@@ -113,15 +123,6 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
           console.error('Error in auto-refresh interval:', err);
         }
       });
-  }
-
-  /**
-   * The dashboard only shows today, so ask for today. Fetching "all records" returned just the first 100,
-   * and once there were more than that, today's could fall outside them and the table emptied out.
-   */
-  private fetchTodaysRecords(): void {
-    const today = this.formatDateLocal(new Date());
-    this.attendanceService.fetchByDateRange(today, today, 1, 500);
   }
 
   loadDashboardData(): void {
@@ -140,7 +141,7 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
   }
 
   refreshData(): void {
-    this.fetchTodaysRecords();
+    this.attendanceService.fetchAllRecords();
     this.loadDashboardData();
   }
 
