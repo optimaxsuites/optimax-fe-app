@@ -1455,6 +1455,11 @@ download(format: string) {
       return payslipFigures(this.currentEmployeeInView).deductionLines;
     }
 
+    /** Gross pay the earnings lines don't account for (0 when they add up). */
+    get payslipUnitemisedEarnings(): number {
+      return payslipFigures(this.currentEmployeeInView).unitemisedEarnings;
+    }
+
     get payslipDeductionSum(): number {
       return this.payslipDeductionLines.reduce((t, l) => t + l.amount, 0);
     }

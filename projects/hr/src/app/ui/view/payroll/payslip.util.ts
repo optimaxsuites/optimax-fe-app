@@ -52,7 +52,24 @@ export function payslipFigures(slip: any): PayslipFigures {
     { label: 'Cooperatives',     amount: num(d.cooperatives) },
   ];
   // Named lines (ad-hocs, queries, fines…) itemise "Other", so when there are any they stand in for it.
-  const details: any[] = Array.isArray(d.details) ? d.details.filter((x: any) => x != null) : [];
+  // The server can also list the fixed deductions (Pension, NHF, Health Insurance…) inside `details`.
+  // Drop a detail that repeats a fixed line with the same amount, so it isn't counted twice.
+  const fixedKey = (name: string): string | null => {
+    const n = name.toLowerCase();
+    if (/paye|tax/.test(n)) return 'Tax (PAYE)';
+    if (/pension/.test(n)) return 'Pension';
+    if (/nhf|housing fund/.test(n)) return 'NHF';
+    if (/health|nhis|hmo/.test(n)) return 'Health Insurance';
+    if (/loan|advance/.test(n)) return 'Loan / Advances';
+    if (/cooperative|coop/.test(n)) return 'Cooperatives';
+    return null;
+  };
+  const repeatsFixed = (x: any): boolean => {
+    const key = fixedKey(String(x?.name || x?.description || ''));
+    const line = key ? fixed.find((f) => f.label === key) : undefined;
+    return !!line && line.amount > 0 && Math.abs(line.amount - num(x?.amount)) <= GAP_TOLERANCE;
+  };
+  const details: any[] = Array.isArray(d.details) ? d.details.filter((x: any) => x != null && !repeatsFixed(x)) : [];
   const deductionLines = [
     ...fixed,
     ...(details.length

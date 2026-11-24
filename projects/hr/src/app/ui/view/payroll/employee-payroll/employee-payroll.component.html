@@ -315,6 +315,10 @@
           <td class="px-4 py-2">Overtime ({{ employee.overtimeHours }} hrs)</td>
           <td class="px-4 py-2 text-right">₦{{ employee.overtimePay | number:'1.2-2' }}</td>
         </tr>
+        <tr *ngIf="payslipUnitemisedEarnings as other" class="border-b border-slate-100 text-amber-700">
+          <td class="px-4 py-2">Other earnings (not itemised by the server)</td>
+          <td class="px-4 py-2 text-right">₦{{ other | number:'1.2-2' }}</td>
+        </tr>
         <tr class="font-bold text-slate-900 bg-slate-50/50">
           <td class="px-4 py-3 text-right">Gross Earnings</td>
           <td class="px-4 py-3 text-right text-customBlue">₦{{ employee.grossPay | number:'1.2-2' }}</td>
