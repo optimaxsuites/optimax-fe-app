@@ -68,7 +68,7 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
 
   ngOnInit(): void {
     this.loadDashboardData();
-    this.attendanceService.fetchAllRecords();
+    this.fetchTodaysRecords();
 
     this.attendanceService.attendance$
       .pipe(takeUntil(this.destroy$))
@@ -105,7 +105,7 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: () => {
-          this.attendanceService.fetchAllRecords();
+          this.fetchTodaysRecords();
           this.correctionRequestService.loadPendingApprovals();
           this.loadDashboardData();
         },
@@ -113,6 +113,15 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
           console.error('Error in auto-refresh interval:', err);
         }
       });
+  }
+
+  /**
+   * The dashboard only shows today, so ask for today. Fetching "all records" returned just the first 100,
+   * and once there were more than that, today's could fall outside them and the table emptied out.
+   */
+  private fetchTodaysRecords(): void {
+    const today = this.formatDateLocal(new Date());
+    this.attendanceService.fetchByDateRange(today, today, 1, 500);
   }
 
   loadDashboardData(): void {
@@ -131,7 +140,7 @@ export class AttendashboardComponent implements OnInit, OnDestroy{
   }
 
   refreshData(): void {
-    this.attendanceService.fetchAllRecords();
+    this.fetchTodaysRecords();
     this.loadDashboardData();
   }
 

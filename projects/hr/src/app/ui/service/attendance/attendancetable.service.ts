@@ -168,26 +168,31 @@ export class AttendancetableService {
   // Fetch Methods
   // ────────────────────────────────────────────────────────────
 
-  fetchAllRecords(page: number = 1, size: number = 100): void {
-    this.http.get<any>(API_ENDPOINTS.ALL_RECORDS() + `?page=${page}&size=${size}`).subscribe({
-      next: (res) => this.handleFetchSuccess(res),
-      error: (err) => this.handleFetchError('fetchAllRecords', err)
+  /**
+   * Every fetch publishes into the one shared list, and several run at once (this service's constructor,
+   * the dashboard, its table, the 30-second refresh). Only the most recently started fetch may publish, so
+   * an older, slower response can't land last and replace the records the screen asked for.
+   */
+  private fetchSeq = 0;
+
+  private load(method: string, url: string): void {
+    const seq = ++this.fetchSeq;
+    this.http.get<any>(url).subscribe({
+      next: (res) => { if (seq === this.fetchSeq) this.handleFetchSuccess(res); },
+      error: (err) => { if (seq === this.fetchSeq) this.handleFetchError(method, err); }
     });
+  }
+
+  fetchAllRecords(page: number = 1, size: number = 100): void {
+    this.load('fetchAllRecords', API_ENDPOINTS.ALL_RECORDS() + `?page=${page}&size=${size}`);
   }
 
   fetchByDateRange(from: string, to: string, page: number = 1, size: number = 100): void {
-    const url = `${API_ENDPOINTS.RECORDS_BY_RANGE()}?from=${from}&to=${to}&page=${page}&size=${size}`;
-    this.http.get<any>(url).subscribe({
-      next: (res) => this.handleFetchSuccess(res),
-      error: (err) => this.handleFetchError('fetchByDateRange', err)
-    });
+    this.load('fetchByDateRange', `${API_ENDPOINTS.RECORDS_BY_RANGE()}?from=${from}&to=${to}&page=${page}&size=${size}`);
   }
 
   fetchByEmployee(employeeId: string, page: number = 1, size: number = 100): void {
-    this.http.get<any>(API_ENDPOINTS.RECORD_BY_EMPLOYEE(employeeId) + `?page=${page}&size=${size}`).subscribe({
-      next: (res) => this.handleFetchSuccess(res),
-      error: (err) => this.handleFetchError('fetchByEmployee', err)
-    });
+    this.load('fetchByEmployee', API_ENDPOINTS.RECORD_BY_EMPLOYEE(employeeId) + `?page=${page}&size=${size}`);
   }
 
   fetchEmployeeRecords(employeeId: string): Observable<AttendanceTableRecord[]> {
