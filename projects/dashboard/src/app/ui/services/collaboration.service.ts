@@ -1012,6 +1012,7 @@ export class CollaborationService {
   private normalizeProtectedApiUrl(downloadUrl: string): string {
     const base = (this.baseUrl || '').replace(/\/+$/, '');
     if (!downloadUrl) return base;
+    if (downloadUrl.startsWith('blob:')) return downloadUrl;
     if (!downloadUrl.startsWith('http')) {
       return `${base}${downloadUrl.startsWith('/') ? '' : '/'}${downloadUrl}`;
     }

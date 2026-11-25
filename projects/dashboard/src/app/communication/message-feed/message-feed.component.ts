@@ -480,6 +480,11 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
     );
   }
 
+  isHtmlAttachment(attachment: Message['attachment'] | undefined): boolean {
+    const fileRef = `${attachment?.name || ''} ${attachment?.downloadUrl || ''}`.toLowerCase();
+    return /\.html?(\?|$)/i.test(fileRef) || (attachment?.type || '').toLowerCase() === 'text/html';
+  }
+
   isOfficeAttachment(attachment: Message['attachment'] | undefined): boolean {
     const fileRef = `${attachment?.name || ''} ${attachment?.downloadUrl || ''}`.toLowerCase();
     return (
@@ -495,6 +500,7 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
     if (fileRef.endsWith('.ppt') || fileRef.endsWith('.pptx')) return 'PPTX';
     if (fileRef.endsWith('.xls') || fileRef.endsWith('.xlsx')) return 'XLSX';
     if (fileRef.endsWith('.pdf')) return 'PDF';
+    if (fileRef.endsWith('.html') || fileRef.endsWith('.htm')) return 'HTML';
     return 'FILE';
   }
 
@@ -503,6 +509,7 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
     const type = (attachment?.type || '').toLowerCase();
     if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)$/.test(name)) return 'pi-image';
     if (type === 'application/pdf' || name.endsWith('.pdf')) return 'pi-file-pdf';
+    if (type === 'text/html' || name.endsWith('.html') || name.endsWith('.htm')) return 'pi-code';
     if (/\.(doc|docx)$/.test(name)) return 'pi-file-word';
     if (/\.(xls|xlsx|csv)$/.test(name)) return 'pi-file-excel';
     if (/\.(ppt|pptx)$/.test(name)) return 'pi-file';
@@ -537,7 +544,7 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
 
   previewableDocumentAttachments(msg: Message): NonNullable<Message['attachments']> {
     return this.nonImageAttachments(msg).filter((attachment) =>
-      this.isPdfAttachment(attachment) || this.isOfficeAttachment(attachment),
+      this.isPdfAttachment(attachment) || this.isOfficeAttachment(attachment) || this.isHtmlAttachment(attachment),
     );
   }
 
@@ -546,6 +553,7 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
       (attachment) =>
         !this.isPdfAttachment(attachment) &&
         !this.isOfficeAttachment(attachment) &&
+        !this.isHtmlAttachment(attachment) &&
         !this.isVoiceNote(attachment),
     );
   }
@@ -809,6 +817,19 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
       return;
     }
 
+    if (this.isHtmlAttachment(attachment)) {
+      this.documentViewerType = 'pdf';
+      this.documentViewerOpen = true;
+      try {
+        const blobUrl = await this._fetchBlobUrl(rawUrl);
+        this.documentViewerUrl = this.sanitizer.bypassSecurityTrustResourceUrl(blobUrl);
+      } catch {
+        this.documentViewerUrl = this.sanitizer.bypassSecurityTrustResourceUrl(rawUrl);
+      }
+      this.cdr.markForCheck();
+      return;
+    }
+
     if (this.isOfficeAttachment(attachment)) {
       this.documentViewerType = 'office';
       this.documentViewerOpen = true;
@@ -886,6 +907,23 @@ export class MessageFeedComponent implements OnDestroy, OnChanges {
   officeSheetNames: string[] = [];
   officeActiveSheet = 0;
   private _officeWorkbook: any = null;
+
+  async downloadViewerFile(event: Event): Promise<void> {
+    await this.downloadAttachment(
+      { downloadUrl: this.documentViewerRawUrl, name: this.documentViewerTitle },
+      event,
+    );
+  }
+
+  async openViewerFileInTab(event: Event): Promise<void> {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!this.documentViewerRawUrl) return;
+    try {
+      const blobUrl = await this._fetchBlobUrl(this.documentViewerRawUrl);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    } catch { /* ignore */ }
+  }
 
   closeDocumentViewer(): void {
     this.documentViewerOpen = false;
