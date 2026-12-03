@@ -8,8 +8,8 @@ import {
   AfterViewChecked,
 } from '@angular/core';
 import { AiChatApiService, AiSession } from '../ui/services/ai-chat-api.service';
-import { CollaborationService, CollabChannel } from '../ui/services/collaboration.service';
-import { Subscription } from 'rxjs';
+import { CollaborationService, CollabChannel, TaskRoutinePlan } from '../ui/services/collaboration.service';
+import { Subscription, firstValueFrom } from 'rxjs';
 
 export interface MsgChart {
   series: any;
@@ -299,7 +299,7 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   // ── Messaging ─────────────────────────────────────────────────────────────
 
-  sendMessage(text: string) {
+  async sendMessage(text: string) {
     if (!text?.trim() || !this.activeSessionId || this.aiTyping) return;
     const sessionId = this.activeSessionId;
     const timeStr = this.nowTime();
@@ -320,10 +320,17 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.messages.push(placeholder);
     this.activeStreamMsg = placeholder;
 
+    // Inject task/productivity context if the query is about performance or task assessment
+    let sendText = text.trim();
+    if (this.isProductivityOrPerformanceQuery(text)) {
+      const ctx = await this.fetchTaskContextForMessage(text);
+      if (ctx) sendText = text.trim() + ctx;
+    }
+
     let accumulated = '';
     this.streamSub?.unsubscribe();
 
-    this.streamSub = this.chatApi.streamMessage(sessionId, text.trim(), this.selectedModel).subscribe({
+    this.streamSub = this.chatApi.streamMessage(sessionId, sendText, this.selectedModel).subscribe({
       next: (event) => {
         if (event.type === 'tool_start') {
           if (!this.activeCalls.find(c => c.name === event.data)) {
@@ -981,6 +988,63 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   private nowTime(): string {
     return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  private isProductivityOrPerformanceQuery(text: string): boolean {
+    const lower = text.toLowerCase();
+    const directKeywords = /\b(productivity|performance|assess|deliverable|deliveries|appraisal|work.?plan|task.?log|monthly.?task|15.task|benchmark|scored|rating|review.?cycle|overtime)\b/.test(lower);
+    const recentAiContext = this.messages.slice(-6).some(m =>
+      m.sender === 'ai' &&
+      /\b(task|deliverable|monthly task|15.task|benchmark|productivity|performance|appraisal)\b/i.test(m.text)
+    );
+    return directKeywords || recentAiContext;
+  }
+
+  private async fetchTaskContextForMessage(text: string): Promise<string> {
+    try {
+      const result = await firstValueFrom(
+        this.collabService.getTaskRoutinePlans('', 'ALL', 1, 300)
+      );
+      const tasks: TaskRoutinePlan[] = result?.content ?? [];
+      if (!tasks.length) return '';
+
+      const monthNames = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+      const lower = text.toLowerCase();
+      const monthMatch = monthNames.find(m => lower.includes(m));
+      const yearMatch = lower.match(/\b(202\d)\b/);
+      const year = yearMatch ? parseInt(yearMatch[1]) : new Date().getFullYear();
+
+      let filtered = tasks;
+      if (monthMatch) {
+        const monthIdx = monthNames.indexOf(monthMatch);
+        filtered = tasks.filter(t => {
+          const d = new Date(t.createdAt || t.timelineDue || t.timelineStart || '');
+          return !isNaN(d.getTime()) && d.getMonth() === monthIdx && d.getFullYear() === year;
+        });
+      }
+
+      const rows = filtered.map(t => {
+        const assignee = t.assignee?.fullname || '';
+        const supervisor = t.supervisor?.fullname || '-';
+        const supApproved = t.supervisorApproved ? 'Yes' : (t.sharedWithSupervisor ? 'Pending' : 'No');
+        const reviewDecision = t.reviews?.length
+          ? t.reviews.map(r => r.decision).join(', ')
+          : 'None';
+        const daysAlloc = (t.timelineStart && t.timelineDue)
+          ? Math.ceil((new Date(t.timelineDue).getTime() - new Date(t.timelineStart).getTime()) / 86400000)
+          : '-';
+        return `| ${assignee} | ${t.title} | ${t.priority || 'Medium'} | ${t.status || '-'} | ${t.lane || '-'} | ${daysAlloc} days | ${t.timelineDue || '-'} | ${supApproved} | ${reviewDecision} | ${t.productivityWeight ?? '-'} |`;
+      });
+
+      const monthLabel = monthMatch ? `${monthMatch.charAt(0).toUpperCase() + monthMatch.slice(1)} ${year}` : 'All periods';
+      return `\n\n[TASK DATA CONTEXT — ${monthLabel} — ${filtered.length} task(s) loaded. Use ONLY this data for the assessment. Do not list employees again. Apply: severity/priority weighting, on-time delivery, supervisor approval status, and minimum 15 tasks/month benchmark.]\n` +
+        `| Assignee | Title | Priority | Status | Lane | Alloc. Time | Due | Supervisor Approved | Review Decision | Weight |\n` +
+        `|---|---|---|---|---|---|---|---|---|---|\n` +
+        rows.join('\n') +
+        `\n[END TASK DATA CONTEXT]\n`;
+    } catch {
+      return '';
+    }
   }
 
   private formatTime(isoString: string): string {

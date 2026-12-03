@@ -7,9 +7,10 @@ import {
   AfterViewChecked,
 } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { Subscription, firstValueFrom } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { AiChatApiService, AiMessage } from '../ui/services/ai-chat-api.service';
+import { CollaborationService, TaskRoutinePlan } from '../ui/services/collaboration.service';
 
 export interface FloatingChatMessage {
   sender: 'user' | 'ai';
@@ -53,6 +54,7 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
   constructor(
     private router: Router,
     private chatApi: AiChatApiService,
+    private collabService: CollaborationService,
   ) {}
 
   ngOnInit(): void {
@@ -129,7 +131,7 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
     this.isOpen = false;
   }
 
-  sendMessage(): void {
+  async sendMessage(): Promise<void> {
     const text = this.newMessage.trim();
     if (!text || this.isTyping) return;
 
@@ -140,7 +142,11 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
     this.messages.push({ sender: 'user', text, time: now, isoTime: isoNow });
     this.shouldScrollToBottom = true;
 
-    const contextualMessage = `[Page: ${this.currentPage}] ${text}`;
+    let contextualMessage = `[Page: ${this.currentPage}] ${text}`;
+    if (this.isProductivityOrPerformanceQuery(text)) {
+      const ctx = await this.fetchTaskContextForMessage(text);
+      if (ctx) contextualMessage += ctx;
+    }
 
     const aiMsg: FloatingChatMessage = {
       sender: 'ai',
@@ -167,6 +173,60 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
           this.fallbackResponse(aiMsg);
         },
       });
+    }
+  }
+
+  private isProductivityOrPerformanceQuery(text: string): boolean {
+    const lower = text.toLowerCase();
+    const directKeywords = /\b(productivity|performance|assess|deliverable|deliveries|appraisal|work.?plan|task.?log|monthly.?task|15.task|benchmark|scored|rating|review.?cycle|overtime)\b/.test(lower);
+    const recentAiContext = this.messages.slice(-6).some(m =>
+      m.sender === 'ai' &&
+      /\b(task|deliverable|monthly task|15.task|benchmark|productivity|performance|appraisal)\b/i.test(m.text)
+    );
+    return directKeywords || recentAiContext;
+  }
+
+  private async fetchTaskContextForMessage(text: string): Promise<string> {
+    try {
+      const result = await firstValueFrom(
+        this.collabService.getTaskRoutinePlans('', 'ALL', 1, 300)
+      );
+      const tasks: TaskRoutinePlan[] = result?.content ?? [];
+      if (!tasks.length) return '';
+
+      const monthNames = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+      const lower = text.toLowerCase();
+      const monthMatch = monthNames.find(m => lower.includes(m));
+      const yearMatch = lower.match(/\b(202\d)\b/);
+      const year = yearMatch ? parseInt(yearMatch[1]) : new Date().getFullYear();
+
+      let filtered = tasks;
+      if (monthMatch) {
+        const monthIdx = monthNames.indexOf(monthMatch);
+        filtered = tasks.filter(t => {
+          const d = new Date(t.createdAt || t.timelineDue || t.timelineStart || '');
+          return !isNaN(d.getTime()) && d.getMonth() === monthIdx && d.getFullYear() === year;
+        });
+      }
+
+      const rows = filtered.map(t => {
+        const assignee = t.assignee?.fullname || '';
+        const supApproved = t.supervisorApproved ? 'Yes' : (t.sharedWithSupervisor ? 'Pending' : 'No');
+        const reviewDecision = t.reviews?.length ? t.reviews.map(r => r.decision).join(', ') : 'None';
+        const daysAlloc = (t.timelineStart && t.timelineDue)
+          ? Math.ceil((new Date(t.timelineDue).getTime() - new Date(t.timelineStart).getTime()) / 86400000)
+          : '-';
+        return `| ${assignee} | ${t.title} | ${t.priority || 'Medium'} | ${t.status || '-'} | ${t.lane || '-'} | ${daysAlloc} days | ${t.timelineDue || '-'} | ${supApproved} | ${reviewDecision} | ${t.productivityWeight ?? '-'} |`;
+      });
+
+      const monthLabel = monthMatch ? `${monthMatch.charAt(0).toUpperCase() + monthMatch.slice(1)} ${year}` : 'All periods';
+      return `\n\n[TASK DATA CONTEXT — ${monthLabel} — ${filtered.length} task(s) loaded. Use ONLY this data for the assessment. Do not list employees again. Apply: severity/priority weighting, on-time delivery, supervisor approval status, and minimum 15 tasks/month benchmark.]\n` +
+        `| Assignee | Title | Priority | Status | Lane | Alloc. Time | Due | Supervisor Approved | Review Decision | Weight |\n` +
+        `|---|---|---|---|---|---|---|---|---|---|\n` +
+        rows.join('\n') +
+        `\n[END TASK DATA CONTEXT]\n`;
+    } catch {
+      return '';
     }
   }
 
