@@ -8,7 +8,7 @@ import {
   AfterViewChecked,
 } from '@angular/core';
 import { AiChatApiService, AiSession } from '../ui/services/ai-chat-api.service';
-import { CollaborationService, CollabChannel, TaskRoutinePlan } from '../ui/services/collaboration.service';
+import { CollaborationService, CollabChannel } from '../ui/services/collaboration.service';
 import { Subscription, firstValueFrom } from 'rxjs';
 
 export interface MsgChart {
@@ -1002,10 +1002,8 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   private async fetchTaskContextForMessage(text: string): Promise<string> {
     try {
-      const result = await firstValueFrom(
-        this.collabService.getTaskRoutinePlans('', 'ALL', 1, 300)
-      );
-      const tasks: TaskRoutinePlan[] = result?.content ?? [];
+      const result = await firstValueFrom(this.chatApi.getHrWorkTasks(1, 300));
+      const tasks: any[] = result?.content ?? result?.data ?? (Array.isArray(result) ? result : []);
       if (!tasks.length) return '';
 
       const monthNames = ['january','february','march','april','may','june','july','august','september','october','november','december'];
@@ -1017,29 +1015,32 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
       let filtered = tasks;
       if (monthMatch) {
         const monthIdx = monthNames.indexOf(monthMatch);
-        filtered = tasks.filter(t => {
-          const d = new Date(t.createdAt || t.timelineDue || t.timelineStart || '');
+        filtered = tasks.filter((t: any) => {
+          const d = new Date(t.createdAt || t.dueDate || t.startDate || '');
           return !isNaN(d.getTime()) && d.getMonth() === monthIdx && d.getFullYear() === year;
         });
       }
 
-      const rows = filtered.map(t => {
-        const assignee = t.assignee?.fullname || '';
-        const supervisor = t.supervisor?.fullname || '-';
-        const supApproved = t.supervisorApproved ? 'Yes' : (t.sharedWithSupervisor ? 'Pending' : 'No');
-        const reviewDecision = t.reviews?.length
-          ? t.reviews.map(r => r.decision).join(', ')
-          : 'None';
-        const daysAlloc = (t.timelineStart && t.timelineDue)
-          ? Math.ceil((new Date(t.timelineDue).getTime() - new Date(t.timelineStart).getTime()) / 86400000)
+      const rows = filtered.map((t: any) => {
+        const assignee = t.assigneeEmployee
+          ? `${t.assigneeEmployee.firstName || ''} ${t.assigneeEmployee.lastName || ''}`.trim()
           : '-';
-        return `| ${assignee} | ${t.title} | ${t.priority || 'Medium'} | ${t.status || '-'} | ${t.lane || '-'} | ${daysAlloc} days | ${t.timelineDue || '-'} | ${supApproved} | ${reviewDecision} | ${t.productivityWeight ?? '-'} |`;
+        const supervisor = t.supervisorEmployee
+          ? `${t.supervisorEmployee.firstName || ''} ${t.supervisorEmployee.lastName || ''}`.trim()
+          : '-';
+        const daysAlloc = (t.startDate && t.dueDate)
+          ? Math.ceil((new Date(t.dueDate).getTime() - new Date(t.startDate).getTime()) / 86400000)
+          : '-';
+        const followUpDecisions = t.followUps?.length
+          ? t.followUps.map((f: any) => f.decision || 'noted').join(', ')
+          : 'None';
+        return `| ${assignee} | ${t.title} | ${t.priority || 'MEDIUM'} | ${t.status || '-'} | ${t.weight ?? 1} | ${daysAlloc} days | ${t.startDate || '-'} | ${t.dueDate || '-'} | ${t.progress ?? 0}% | ${supervisor} | ${followUpDecisions} |`;
       });
 
       const monthLabel = monthMatch ? `${monthMatch.charAt(0).toUpperCase() + monthMatch.slice(1)} ${year}` : 'All periods';
-      return `\n\n[TASK DATA CONTEXT — ${monthLabel} — ${filtered.length} task(s) loaded. Use ONLY this data for the assessment. Do not list employees again. Apply: severity/priority weighting, on-time delivery, supervisor approval status, and minimum 15 tasks/month benchmark.]\n` +
-        `| Assignee | Title | Priority | Status | Lane | Alloc. Time | Due | Supervisor Approved | Review Decision | Weight |\n` +
-        `|---|---|---|---|---|---|---|---|---|---|\n` +
+      return `\n\n[HR WORK PRODUCTIVITY TASK DATA — ${monthLabel} — ${filtered.length} task(s) from Personnel module. Use ONLY this data. Do not list employees again. Assess: priority/severity weighting, weight score, % progress, on-time delivery vs dueDate, supervisor follow-up decisions, and minimum 15 tasks/month benchmark.]\n` +
+        `| Assignee | Title | Priority | Status | Weight | Alloc. Time | Start | Due | Progress | Supervisor | Follow-up Decisions |\n` +
+        `|---|---|---|---|---|---|---|---|---|---|---|\n` +
         rows.join('\n') +
         `\n[END TASK DATA CONTEXT]\n`;
     } catch {

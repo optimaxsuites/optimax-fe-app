@@ -188,6 +188,13 @@ export class AiChatApiService {
     );
   }
 
+  getHrWorkTasks(page = 1, size = 300): Observable<any> {
+    return this.http.get<any>(
+      `${this.base}/x/api/v2/hr/workTasks?page=${page}&size=${size}`,
+      { headers: this.headers() }
+    );
+  }
+
   private inlineEmailStyles(html: string): string {
     const tableStyle = 'border-collapse:collapse;width:100%;font-size:13px;font-family:Arial,Helvetica,sans-serif;margin:12px 0;';
     const thStyle = 'border:1px solid #c8d8e0;padding:8px 12px;background:#eef4f7;font-weight:600;text-align:left;color:#2e6276;white-space:nowrap;';
