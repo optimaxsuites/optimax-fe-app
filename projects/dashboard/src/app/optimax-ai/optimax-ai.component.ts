@@ -35,6 +35,7 @@ export interface UiChatMessage {
   streaming?: boolean;
   error?: boolean;
   chart?: MsgChart;
+  charts?: MsgChart[];
 }
 
 interface SuggestedPrompt {
@@ -233,8 +234,8 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
             text: content, time: this.formatTime(m.createdAt), isoTime: m.createdAt,
           };
           if (m.role === 'assistant') {
-            const { chart, cleanText } = this.parseChart(content);
-            if (chart) { base.chart = chart; base.text = cleanText; }
+            const { charts, cleanText } = this.parseChart(content);
+            if (charts.length) { base.charts = charts; base.chart = charts[0]; base.text = cleanText; }
           }
           return base;
         });
@@ -387,8 +388,8 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
                 if (lastAi) {
                   const i2 = this.messages.findIndex(m => m.uid === uid);
                   if (i2 !== -1) {
-                    const { chart, cleanText } = this.parseChart(lastAi.content);
-                    this.messages[i2] = { ...this.messages[i2], text: cleanText, chart: chart || undefined };
+                    const { charts, cleanText } = this.parseChart(lastAi.content);
+                    this.messages[i2] = { ...this.messages[i2], text: cleanText, chart: charts[0] || undefined, charts: charts.length ? charts : undefined };
                     this.messages = [...this.messages];
                     this.cdr.detectChanges();
                     setTimeout(() => this.cdr.detectChanges(), 0);
@@ -450,37 +451,44 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   // ── Chart parsing ─────────────────────────────────────────────────────────
 
-  private parseChart(text: string): { chart: MsgChart | null; cleanText: string } {
-    // Try ```json ... ``` fences first
-    const fenced = text.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/i);
-    if (fenced) {
+  private parseChart(text: string): { chart: MsgChart | null; charts: MsgChart[]; cleanText: string } {
+    const charts: MsgChart[] = [];
+    let cleanText = text;
+
+    // Strip all ```json ... ``` fences that contain chartType
+    cleanText = cleanText.replace(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/gi, (match, inner) => {
       try {
-        const json = JSON.parse(fenced[1].trim());
-        if (json.chartType) {
-          return { chart: this.buildChart(json), cleanText: text.replace(/```(?:json)?\s*[\s\S]*?```/i, '').trim() };
-        }
+        const json = JSON.parse(inner.trim());
+        if (json.chartType) { charts.push(this.buildChart(json)); return ''; }
       } catch {}
-    }
-    // Find first balanced JSON block containing "chartType"
+      return match;
+    });
+
+    // Find all remaining bare JSON blocks containing "chartType"
     let pos = 0;
-    while (pos < text.length) {
-      const start = text.indexOf('{', pos);
+    const segments: { start: number; end: number }[] = [];
+    while (pos < cleanText.length) {
+      const start = cleanText.indexOf('{', pos);
       if (start === -1) break;
       let depth = 0, end = -1;
-      for (let i = start; i < text.length; i++) {
-        if (text[i] === '{') depth++;
-        else if (text[i] === '}') { depth--; if (!depth) { end = i; break; } }
+      for (let i = start; i < cleanText.length; i++) {
+        if (cleanText[i] === '{') depth++;
+        else if (cleanText[i] === '}') { depth--; if (!depth) { end = i; break; } }
       }
       if (end === -1) break;
       try {
-        const json = JSON.parse(text.slice(start, end + 1));
-        if (json.chartType) {
-          return { chart: this.buildChart(json), cleanText: (text.slice(0, start) + text.slice(end + 1)).trim() };
-        }
+        const json = JSON.parse(cleanText.slice(start, end + 1));
+        if (json.chartType) { charts.push(this.buildChart(json)); segments.push({ start, end }); }
       } catch {}
-      pos = start + 1;
+      pos = end + 1;
     }
-    return { chart: null, cleanText: text };
+    // Remove matched segments back-to-front so indices stay valid
+    for (let i = segments.length - 1; i >= 0; i--) {
+      cleanText = (cleanText.slice(0, segments[i].start) + cleanText.slice(segments[i].end + 1));
+    }
+    cleanText = cleanText.trim();
+
+    return { chart: charts[0] || null, charts, cleanText };
   }
 
   private buildChart(json: any): MsgChart {

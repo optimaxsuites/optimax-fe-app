@@ -336,20 +336,22 @@
                   </div>
                   <div class="oai-response-body oai-md">
                     <div *ngIf="msg.streaming" class="oai-stream-plain">{{ msg.text }}<span class="oai-cursor"></span></div>
-                    <!-- Chart render -->
-                    <div *ngIf="!msg.streaming && msg.chart" class="oai-chart-block">
-                      <apx-chart
-                        [series]="msg.chart.series"
-                        [chart]="msg.chart.chart"
-                        [labels]="msg.chart.labels || []"
-                        [xaxis]="msg.chart.xaxis"
-                        [title]="msg.chart.title"
-                        [legend]="msg.chart.legend"
-                        [dataLabels]="msg.chart.dataLabels"
-                        [colors]="msg.chart.colors"
-                        [plotOptions]="msg.chart.plotOptions"
-                      ></apx-chart>
-                    </div>
+                    <!-- Chart render (supports multiple charts per message) -->
+                    <ng-container *ngIf="!msg.streaming && (msg.charts?.length || msg.chart)">
+                      <div *ngFor="let c of (msg.charts?.length ? msg.charts : [msg.chart])" class="oai-chart-block">
+                        <apx-chart
+                          [series]="c.series"
+                          [chart]="c.chart"
+                          [labels]="c.labels || []"
+                          [xaxis]="c.xaxis"
+                          [title]="c.title"
+                          [legend]="c.legend"
+                          [dataLabels]="c.dataLabels"
+                          [colors]="c.colors"
+                          [plotOptions]="c.plotOptions"
+                        ></apx-chart>
+                      </div>
+                    </ng-container>
                     <!-- Markdown text (shown even when chart present, for the summary table) -->
                     <div *ngIf="!msg.streaming && msg.text" [innerHTML]="msg.text | md"></div>
                     <button *ngIf="!msg.streaming && !msg.loading && !msg.error" class="oai-format-link" (click)="cdr.detectChanges()" title="Re-render">
