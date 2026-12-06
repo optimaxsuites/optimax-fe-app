@@ -226,13 +226,14 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.chatApi.getMessages(id).subscribe({
       next: (msgs) => {
         this.messages = msgs.map((m) => {
+          const content = m.role === 'user' ? this.stripContextBlock(m.content) : m.content;
           const base: UiChatMessage = {
             id: m.id, uid: this.genUid(),
             sender: m.role === 'user' ? 'user' : 'ai' as const,
-            text: m.content, time: this.formatTime(m.createdAt), isoTime: m.createdAt,
+            text: content, time: this.formatTime(m.createdAt), isoTime: m.createdAt,
           };
           if (m.role === 'assistant') {
-            const { chart, cleanText } = this.parseChart(m.content);
+            const { chart, cleanText } = this.parseChart(content);
             if (chart) { base.chart = chart; base.text = cleanText; }
           }
           return base;
@@ -988,6 +989,10 @@ export class OptimaxaiComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   private nowTime(): string {
     return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  private stripContextBlock(text: string): string {
+    return text.replace(/\n\n\[(?:HR WORK PRODUCTIVITY TASK DATA|TASK DATA CONTEXT)[^\]]*\][\s\S]*?\[END TASK DATA CONTEXT\]\n?/g, '').trim();
   }
 
   private isProductivityOrPerformanceQuery(text: string): boolean {

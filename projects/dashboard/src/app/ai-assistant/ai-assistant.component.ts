@@ -176,6 +176,10 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
     }
   }
 
+  private stripContextBlock(text: string): string {
+    return text.replace(/\n\n\[(?:HR WORK PRODUCTIVITY TASK DATA|TASK DATA CONTEXT)[^\]]*\][\s\S]*?\[END TASK DATA CONTEXT\]\n?/g, '').trim();
+  }
+
   private isProductivityOrPerformanceQuery(text: string): boolean {
     const lower = text.toLowerCase();
     const directKeywords = /\b(productivity|performance|assess|deliverable|deliveries|appraisal|work.?plan|task.?log|monthly.?task|15.task|benchmark|scored|rating|review.?cycle|overtime)\b/.test(lower);
@@ -298,7 +302,7 @@ export class AiAssistantComponent implements OnInit, OnDestroy, AfterViewChecked
         }
         this.messages = msgs.map((m) => ({
           sender: m.role === 'user' ? 'user' : 'ai' as const,
-          text: m.content,
+          text: m.role === 'user' ? this.stripContextBlock(m.content) : m.content,
           time: m.createdAt
             ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             : '',
